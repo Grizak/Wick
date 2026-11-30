@@ -3,12 +3,15 @@ module github.com/Grizak/Wick
 go 1.26.2
 
 require (
+	github.com/Grizak/libclang v0.0.0
 	github.com/pgavlin/goldmark v1.1.33-0.20210916052350-16f491902b32
 	github.com/pgavlin/markdown-kit v0.0.0-20260512143711-19b7911a51a5
 	github.com/spf13/cobra v1.10.2
 	github.com/spf13/viper v1.21.0
 	tinygo.org/x/go-llvm v0.0.0-20261030075611-40f1e05c665b
 )
+
+replace github.com/Grizak/libclang => ./third_party/libclang
 
 require (
 	charm.land/lipgloss/v2 v2.0.6 // indirect
