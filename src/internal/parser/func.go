@@ -3,6 +3,7 @@ package parser
 import (
 	"github.com/Grizak/Wick/src/internal/ast"
 	"github.com/Grizak/Wick/src/internal/types"
+	"github.com/Grizak/Wick/src/internal/utils"
 )
 
 func (p *Parser) parseFuncDecl() (*ast.NodeFuncDecl, error) {
@@ -145,6 +146,7 @@ func (p *Parser) parseParams() ([]ast.NodeParam, error) {
 }
 
 func (p *Parser) parseFuncCall() (ast.NodeFuncCall, error) {
+	utils.Debug("parseFuncCall called")
 	token, err := p.consume()
 	if err != nil {
 		return ast.NodeFuncCall{}, err

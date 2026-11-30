@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+## [v5.0.0] - 2026-11-30
+
+- Added v command as an alias for version
+- Added the runtime
+- Made the main function mandatory (**breaking change**)
+- Added the stdlib
+- Made namespaced bare function calls actually work
+
 ## [v4.5.4] - 2026-11-20
 
 - Updated packages script (again)
