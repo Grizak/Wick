@@ -108,7 +108,7 @@ jobs:
         id: msys2
         with:
           msystem: CLANG64
-          update: false
+          update: true
           install: >-
             mingw-w64-clang-x86_64-clang
             mingw-w64-clang-x86_64-binutils
@@ -183,7 +183,7 @@ jobs:
         id: msys2
         with:
           msystem: CLANGARM64
-          update: false
+          update: true
           install: >-
             mingw-w64-clang-aarch64-clang
       - name: Put CLANGARM64 on PATH
