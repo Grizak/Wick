@@ -31,8 +31,6 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-          cache: pnpm
-          cache-dependency-path: master/website/pnpm-lock.yaml
 
       - name: Serialise changes in the repo
         uses: tj-actions/changed-files@v46

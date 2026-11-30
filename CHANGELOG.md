@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+## [v5.0.2] - 2026-11-30
+
+- Update workflow to fetch all required files from lfs
+
 ## [v5.0.1] - 2026-11-30
 
 - Updated build workflow to fetch submodules
