@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+## [v5.0.1] - 2026-11-30
+
+- Updated build workflow to fetch submodules
+
 ## [v5.0.0] - 2026-11-30
 
 - Added v command as an alias for version
