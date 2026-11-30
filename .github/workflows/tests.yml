@@ -4,6 +4,16 @@ on: # Must succeed before merging pull to master
     branches:
       - master
 
+env:
+  SCCACHE_BUCKET: sccache
+  SCCACHE_ENDPOINT: http://100.125.229.8:3900
+  SCCACHE_REGION: garage
+  SCCACHE_S3_USE_SSL: "off"
+  AWS_ACCESS_KEY_ID: ${{ secrets.GARAGE_ACCESS_KEY }}
+  AWS_SECRET_ACCESS_KEY: ${{ secrets.GARAGE_SECRET_KEY }}
+  CMAKE_C_COMPILER_LAUNCHER: sccache
+  CMAKE_CXX_COMPILER_LAUNCHER: sccache
+
 jobs:
   test:
     runs-on: ubuntu-latest
@@ -16,6 +26,14 @@ jobs:
       - name: Pull Forgejo
         run: |
           git lfs pull
+
+      - name: Install sccache
+        uses: taiki-e/install-action@v2
+        with:
+          tool: sccache
+
+      - name: Start sccache
+        run: sccache --start-server
 
       - name: Install make
         run: |
