@@ -28,7 +28,7 @@ jobs:
           submodules: true
 
       - name: Pull LFS objects from Forgejo
-        run: git lfs pull --include="src/internal/llvm/toolchain/libc/*,src/internal/llvm/toolchain/lib/${{ matrix.platform }},src/internal/llvm/toolchain/runtime/,toolchains/musl/${{ matrix.platform }}"
+        run: git lfs pull --include="src/internal/llvm/toolchain/libc/*,src/internal/llvm/toolchain/lib/${{ matrix.platform }},src/internal/llvm/toolchain/runtime/,install/,toolchains/musl/${{ matrix.platform }}"
       - name: Export LLVM link flags
         env:
           PLATFORM: ${{ matrix.platform }}
@@ -100,7 +100,7 @@ jobs:
           submodules: true
       - name: Pull LFS objects from Forgejo
         run: |
-          git lfs pull --include="src/internal/llvm/toolchain/libc/*,src/internal/llvm/toolchain/lib/windows_amd64/*,src/internal/llvm/toolchain/runtime/"
+          git lfs pull --include="src/internal/llvm/toolchain/libc/*,src/internal/llvm/toolchain/lib/windows_amd64/*,src/internal/llvm/toolchain/runtime/,install/"
           # tell git to ignore musl changes (tracked files)
           git ls-files -z toolchains/musl/ | xargs -0 git update-index --skip-worktree --
           git status --porcelain # should be clean
@@ -175,7 +175,7 @@ jobs:
           submodules: true
       - name: Pull LFS objects from Forgejo
         run: |
-          git lfs pull --include="src/internal/llvm/toolchain/libc/*,src/internal/llvm/toolchain/lib/windows_arm64/*,src/internal/llvm/toolchain/runtime/"
+          git lfs pull --include="src/internal/llvm/toolchain/libc/*,src/internal/llvm/toolchain/lib/windows_arm64/*,src/internal/llvm/toolchain/runtime/,install/"
           # tell git to ignore musl changes (tracked files)
           git ls-files -z toolchains/musl/ | xargs -0 git update-index --skip-worktree --
           git status --porcelain # should be clean
@@ -243,7 +243,7 @@ jobs:
           submodules: true
       - name: Pull LFS objects from Forgejo
         run: |
-          git lfs pull --include="src/internal/llvm/toolchain/libc/*,src/internal/llvm/toolchain/lib/darwin_arm64/*,src/internal/llvm/toolchain/runtime/"
+          git lfs pull --include="src/internal/llvm/toolchain/libc/*,src/internal/llvm/toolchain/lib/darwin_arm64/*,src/internal/llvm/toolchain/runtime/,install/"
           # tell git to ignore musl changes (tracked files)
           git ls-files -z toolchains/musl/ | xargs -0 git update-index --skip-worktree --
           git status --porcelain # should be clean
