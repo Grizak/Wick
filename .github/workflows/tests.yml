@@ -27,6 +27,13 @@ jobs:
         run: |
           git lfs pull
 
+      - name: Join tailnet
+        uses: tailscale/github-action@v3
+        with:
+          oauth-client-id: ${{ secrets.TS_CLIENT_ID }}
+          oauth-secret: ${{ secrets.TS_CLIENT_SECRET }}
+          tags: tag:ci
+
       - name: Install sccache
         uses: taiki-e/install-action@v2
         with:
