@@ -82,8 +82,8 @@ func TestCompileInputsReturnsAfterAssembly(t *testing.T) {
 	dir := t.TempDir()
 	module := filepath.Join(dir, "helper.wk")
 	if err := os.WriteFile(module, []byte(`fn getArgc(): i32 {
-	print("hello")
-	return args_get_argc()
+	wick_println("hello")
+	return wick_argc()
 }`), 0600); err != nil {
 		t.Fatal(err)
 	}

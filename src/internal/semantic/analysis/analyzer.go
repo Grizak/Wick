@@ -13,6 +13,7 @@ import (
 	"github.com/Grizak/Wick/src/internal/parser"
 	"github.com/Grizak/Wick/src/internal/semantic/typesys"
 	"github.com/Grizak/Wick/src/internal/types"
+	"github.com/Grizak/Wick/src/internal/utils"
 )
 
 type Analyzer struct {
@@ -111,13 +112,19 @@ func (a *Analyzer) resolveImports(prog *ast.NodeProgram, currentPath string) err
 			continue
 		}
 
+		utils.Debug(fmt.Sprintf("[resolveImports]: importNode.module=%s, resolvedPath=%s", importNode.Module, importNode.ResolvedPath))
+
 		resolvedPath := importNode.Module
 		if strings.HasPrefix(resolvedPath, "std/") {
+			utils.Debug("std hit")
 			dir, err := toolchain.StdlibPath()
 			if err != nil {
 				return err
 			}
-			resolvedPath = filepath.Join(dir, strings.TrimPrefix("std/", resolvedPath))
+			utils.Debug(fmt.Sprintf("resolvedPath=%s", resolvedPath))
+			trimmed := strings.TrimPrefix(resolvedPath, "std/")
+			resolvedPath = filepath.Join(dir, strings.TrimSuffix(trimmed, ".wk"), trimmed)
+			utils.Debug(fmt.Sprintf("resolvedPath=%s", resolvedPath))
 		}
 		if !filepath.IsAbs(resolvedPath) {
 			resolvedPath = filepath.Join(filepath.Dir(currentPath), resolvedPath)

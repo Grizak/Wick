@@ -1,4 +1,4 @@
-import "fmt.wk"
+import "std/fmt.wk"
 
 fn main(): i32 {
   fmt.print("hello world")

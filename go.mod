@@ -3,6 +3,7 @@ module github.com/Grizak/Wick
 go 1.26.2
 
 require (
+	github.com/Grizak/libclang v0.0.0
 	github.com/pgavlin/goldmark v1.1.33-0.20210916052350-16f491902b32
 	github.com/pgavlin/markdown-kit v0.0.0-20260512143711-19b7911a51a5
 	github.com/spf13/cobra v1.10.2

@@ -300,13 +300,19 @@ func (tc *TypeChecker) InferType(expr *ast.NodeExpression) (types.Type, error) {
 		}
 
 		if expr.FuncDecl.ReturnType == nil {
-			return nil, fmt.Errorf("function literal requires an explicit return type")
+			// Infer a void return
+			typeStr, err := tc.ParseTypeString("void")
+			if err != nil {
+				return nil, err
+			}
+			return &FunctionType{ParamTypes: paramTypes, ReturnType: typeStr, Defaults: defaults}, nil
+		} else {
+			retType, err := tc.ParseTypeString(*expr.FuncDecl.ReturnType)
+			if err != nil {
+				return nil, err
+			}
+			return &FunctionType{ParamTypes: paramTypes, ReturnType: retType, Defaults: defaults}, nil
 		}
-		retType, err := tc.ParseTypeString(*expr.FuncDecl.ReturnType)
-		if err != nil {
-			return nil, err
-		}
-		return &FunctionType{ParamTypes: paramTypes, ReturnType: retType, Defaults: defaults}, nil
 	}
 	if expr.FuncCall != nil {
 		return tc.CheckFunctionCall(expr.FuncCall)

@@ -13,7 +13,7 @@ func TestParseRuntimeHeaders(t *testing.T) {
 		"runtime.h": `#ifndef RUNTIME_H
 #define RUNTIME_H
 /* Runtime entry point and output API. */
-int main(int argc, char *argv[]);
+int main(int argc, char **argv);
 void print(const char *message);
 void set_status(int);
 #endif
