@@ -27,6 +27,21 @@ jobs:
           lfs: false
           submodules: true
 
+      - name: Join tailnet
+        uses: tailscale/github-action@v3
+        with:
+          oauth-client-id: ${{ secrets.TS_CLIENT_ID }}
+          oauth-secret: ${{ secrets.TS_CLIENT_SECRET }}
+          tags: tag:ci
+
+      - name: Install sccache
+        uses: taiki-e/install-action@v2
+        with:
+          tool: sccache
+
+      - name: Start sccache
+        run: sccache --start-server
+
       - name: Pull LFS objects from Forgejo
         run: git lfs pull --include="src/internal/llvm/toolchain/libc/*,src/internal/llvm/toolchain/lib/${{ matrix.platform }},src/internal/llvm/toolchain/runtime/,install/,toolchains/musl/${{ matrix.platform }}"
       - name: Export LLVM link flags
