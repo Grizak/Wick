@@ -15,10 +15,7 @@ func (g *Generator) generateNamedFuncDecl(decl *ast.NodeVarDecl) error {
 		return g.error(err.Error(), decl.Pos)
 	}
 	if decl.Type != nil {
-		declType, err := g.typeChecker.ParseTypeString(*decl.Type)
-		if err != nil {
-			return g.error(fmt.Sprintf("invalid type: %v", err), decl.Pos)
-		}
+		declType := g.typeChecker.ParseTypeString(*decl.Type)
 		if !fnType.Equals(declType) {
 			return g.error(fmt.Sprintf("type mismatch for '%s'", decl.Name), decl.Pos)
 		}
@@ -44,10 +41,7 @@ func (g *Generator) generateNamedFuncDecl(decl *ast.NodeVarDecl) error {
 
 func (g *Generator) funcDeclType(fd *ast.NodeFuncDecl) (*typesys.FunctionType, error) {
 	expr := ast.NodeExpression{FuncDecl: fd}
-	t, err := g.typeChecker.InferType(&expr)
-	if err != nil {
-		return nil, err
-	}
+	t := g.typeChecker.InferType(&expr)
 	fnType, ok := t.(*typesys.FunctionType)
 	if !ok {
 		return nil, fmt.Errorf("function expression inferred non-function type")
@@ -136,10 +130,7 @@ func (g *Generator) generateReturn(node *ast.NodeReturn) error {
 		return g.error("missing return value", node.Pos)
 	}
 
-	exprType, err := g.typeChecker.InferType(node.Expr)
-	if err != nil {
-		return g.error(fmt.Sprintf("cannot infer return expression type: %v", err), node.Pos)
-	}
+	exprType := g.typeChecker.InferType(node.Expr)
 	if !exprType.Equals(g.currentFuncReturn) && !typesys.TryCoerce(exprType, g.currentFuncReturn) {
 		return g.error(fmt.Sprintf("cannot return %s from function returning %s",
 			exprType.Name(), g.currentFuncReturn.Name()), node.Pos)
@@ -211,10 +202,7 @@ func (g *Generator) generateFuncCall(call *ast.NodeFuncCall) (llvm.Value, error)
 
 	args := make([]llvm.Value, len(callArgs))
 	for i := range callArgs {
-		argType, err := g.typeChecker.InferType(&callArgs[i])
-		if err != nil {
-			return llvm.Value{}, g.error(fmt.Sprintf("cannot infer argument %d type: %v", i, err), callArgs[i].Pos)
-		}
+		argType := g.typeChecker.InferType(&callArgs[i])
 		value, err := g.generateExpression(callArgs[i])
 		if err != nil {
 			return llvm.Value{}, err

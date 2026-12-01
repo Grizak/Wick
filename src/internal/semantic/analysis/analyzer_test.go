@@ -1,6 +1,7 @@
 package analysis
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -42,7 +43,13 @@ func TestCheckProgramRejectsMissingModule(t *testing.T) {
 	rootPath := filepath.Join(dir, "main.wk")
 	program := parseTestProgram(t, rootPath, `import "missing.wk"`)
 
-	err := NewAnalyzer().CheckProgram(&program)
+	diags := NewAnalyzer().CheckProgram(&program)
+	var err error
+	if len(diags) > 0 {
+		for _, diag := range diags {
+			err = errors.Join(diag.Err)
+		}
+	}
 	if err == nil || !strings.Contains(err.Error(), "failed to read module") {
 		t.Fatalf("expected missing-module error, got %v", err)
 	}
@@ -59,7 +66,13 @@ func TestCheckProgramRejectsModuleCycles(t *testing.T) {
 	rootPath := filepath.Join(dir, "main.wk")
 	program := parseTestProgram(t, rootPath, `import "a.wk"`)
 
-	err := NewAnalyzer().CheckProgram(&program)
+	diags := NewAnalyzer().CheckProgram(&program)
+	var err error
+	if len(diags) > 0 {
+		for _, diag := range diags {
+			err = errors.Join(diag.Err)
+		}
+	}
 	if err == nil || !strings.Contains(err.Error(), "cyclic module import") {
 		t.Fatalf("expected cyclic-import error, got %v", err)
 	}
@@ -76,7 +89,13 @@ func TestCheckProgramRejectsUnknownModuleFunction(t *testing.T) {
 	program := parseTestProgram(t, rootPath, `import "math.wk"
 let result = math.subtract(1, 2)`)
 
-	err := NewAnalyzer().CheckProgram(&program)
+	diags := NewAnalyzer().CheckProgram(&program)
+	var err error
+	if len(diags) > 0 {
+		for _, diag := range diags {
+			err = errors.Join(diag.Err)
+		}
+	}
 	if err == nil || !strings.Contains(err.Error(), "undeclared function: math.subtract") {
 		t.Fatalf("expected unknown module function error, got %v", err)
 	}
@@ -89,7 +108,13 @@ func TestCheckProgramRejectsNestedImports(t *testing.T) {
 	import "math.wk"
 }`)
 
-	err := NewAnalyzer().CheckProgram(&program)
+	diags := NewAnalyzer().CheckProgram(&program)
+	var err error
+	if len(diags) > 0 {
+		for _, diag := range diags {
+			err = errors.Join(diag.Err)
+		}
+	}
 	if err == nil || !strings.Contains(err.Error(), "imports are only allowed at the top level") {
 		t.Fatalf("expected nested-import error, got %v", err)
 	}

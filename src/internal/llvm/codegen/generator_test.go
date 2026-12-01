@@ -1,6 +1,7 @@
 package codegen
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -46,8 +47,12 @@ fn main(): i32 {
 	tokens := make(chan types.LexerResult, 4096)
 	go lex.Tokenize(tokens)
 
-	program, err := parser.NewParser().Parse(tokens, ".")
-	if err != nil {
+	program, diags := parser.NewParser().Parse(tokens, ".")
+	if len(diags) > 0 {
+		var err error
+		for _, diag := range diags {
+			err = errors.Join(err, diag.Err)
+		}
 		t.Fatalf("parse test program: %v", err)
 	}
 
@@ -108,8 +113,12 @@ fn main(): i32 {
 	lex := lexer.NewLexer(source, rootPath)
 	tokens := make(chan types.LexerResult, 4096)
 	go lex.Tokenize(tokens)
-	program, err := parser.NewParser().Parse(tokens, filepath.Dir(rootPath))
-	if err != nil {
+	program, diags := parser.NewParser().Parse(tokens, filepath.Dir(rootPath))
+	if len(diags) > 0 {
+		var err error
+		for _, diag := range diags {
+			err = errors.Join(err, diag.Err)
+		}
 		t.Fatalf("parse test program: %v", err)
 	}
 	if err := analysis.NewAnalyzer().CheckProgram(&program); err != nil {

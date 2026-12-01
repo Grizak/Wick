@@ -8,78 +8,51 @@ import (
 )
 
 // parseType parses type annotations (e.g., i32, *i64, [10]bool, string)
-func (p *Parser) parseType() (string, error) {
+func (p *Parser) parseType() string {
 	var typeStr strings.Builder
 
-	token, err := p.peek(0)
-	if err != nil {
-		return "", err
-	}
-
+	token := p.peek(0)
 	// Handle pointer types
 	for {
-		tok, err := p.peek(0)
-		if err != nil {
-			return "", err
-		}
+		tok := p.peek(0)
 		if tok.Type != types.TokenStar {
 			break
 		}
-		_, err = p.consume()
-		if err != nil {
-			return "", err
-		}
+		p.consume()
 		typeStr.WriteString("*")
 	}
 
 	// Handle array types
-	if token, err := p.peek(0); err != nil {
-		return "", err
-	} else if token.Type == types.TokenOpenBracket {
-		_, err := p.consume()
-		if err != nil {
-			return "", err
-		}
-		lenToken, err := p.peek(0)
-		if err != nil {
-			return "", err
-		}
+	if token := p.peek(0); token.Type == types.TokenOpenBracket {
+		p.consume()
+		lenToken := p.peek(0)
 		if lenToken.Type != types.TokenIntLit {
-			return "", p.error("expected array length", lenToken)
+			p.error("expected array length", lenToken)
+			return ""
 		}
-		_, err = p.consume()
-		if err != nil {
-			return "", err
-		}
+		p.consume()
 		typeStr.WriteString("[")
 		typeStr.WriteString(*lenToken.Value)
 		typeStr.WriteString("]")
-		_, err = p.expect(types.TokenCloseBracket)
-		if err != nil {
-			return "", err
-		}
+		p.expect(types.TokenCloseBracket)
 	}
 
 	// Parse base type
-	token, err = p.peek(0)
-	if err != nil {
-		return "", err
-	}
+	token = p.peek(0)
 	switch token.Type {
 	case types.TokenIdent:
-		_, err := p.consume()
-		if err != nil {
-			return "", err
-		}
+		p.consume()
 		switch *token.Value {
 		case "i8", "i16", "i32", "i64", "u8", "u16", "u32", "u64", "f32", "f64", "bool", "string", "int", "float":
 			typeStr.WriteString(*token.Value)
 		default:
-			return "", p.error(fmt.Sprintf("unknown type: %s", *token.Value), token)
+			p.error(fmt.Sprintf("unknown type: %s", *token.Value), token)
+			return ""
 		}
 	default:
-		return "", p.error(fmt.Sprintf("expected type, got %s", token.Type), token)
+		p.error(fmt.Sprintf("expected type, got %s", token.Type), token)
+		return ""
 	}
 
-	return typeStr.String(), nil
+	return typeStr.String()
 }

@@ -152,10 +152,7 @@ func (g *Generator) defineProgramModules(program *ast.NodeProgram) error {
 				continue
 			}
 			expr := decl.Expr
-			fnType, err := g.typeChecker.InferType(&expr)
-			if err != nil {
-				return err
-			}
+			fnType := g.typeChecker.InferType(&expr)
 			functions[decl.Name] = fnType
 		}
 		g.typeChecker.DefineModule(stmt.Import.Namespace, functions)
@@ -327,10 +324,7 @@ func (g *Generator) generateExit(exit *ast.NodeExit) error {
 	if err != nil {
 		return err
 	}
-	exprType, err := g.typeChecker.InferType(&exit.Expr)
-	if err != nil {
-		return g.error(fmt.Sprintf("cannot infer exit expression type: %v", err), exit.Pos)
-	}
+	exprType := g.typeChecker.InferType(&exit.Expr)
 	i32 := g.context.Int32Type()
 	if isFloatType(exprType) {
 		value = g.builder.CreateFPToSI(value, i32, "exit_code")

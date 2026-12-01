@@ -47,23 +47,14 @@ func (g *Generator) generateExpression(expr ast.NodeExpression) (llvm.Value, err
 	}
 
 	if staticValue := g.computeStaticValue(expr); staticValue != nil {
-		exprType, err := g.typeChecker.InferType(&expr)
-		if err != nil {
-			return llvm.Value{}, err
-		}
+		exprType := g.typeChecker.InferType(&expr)
 		return llvm.ConstInt(g.llvmType(exprType), uint64(*staticValue), true), nil
 	}
 
 	switch {
 	case expr.BinExpr != nil:
-		leftType, err := g.typeChecker.InferType(&expr.BinExpr.Left)
-		if err != nil {
-			return llvm.Value{}, g.error(fmt.Sprintf("cannot infer left operand type: %v", err), expr.BinExpr.Pos)
-		}
-		rightType, err := g.typeChecker.InferType(&expr.BinExpr.Right)
-		if err != nil {
-			return llvm.Value{}, g.error(fmt.Sprintf("cannot infer right operand type: %v", err), expr.BinExpr.Pos)
-		}
+		leftType := g.typeChecker.InferType(&expr.BinExpr.Left)
+		rightType := g.typeChecker.InferType(&expr.BinExpr.Right)
 		left, err := g.generateExpression(expr.BinExpr.Left)
 		if err != nil {
 			return llvm.Value{}, err
@@ -73,10 +64,7 @@ func (g *Generator) generateExpression(expr ast.NodeExpression) (llvm.Value, err
 			return llvm.Value{}, err
 		}
 
-		resultType, err := g.typeChecker.InferType(&expr)
-		if err != nil {
-			return llvm.Value{}, err
-		}
+		resultType := g.typeChecker.InferType(&expr)
 		isFloat := isFloatType(resultType)
 		left, err = g.coerceValue(left, leftType, resultType, g.newValueName("promote"))
 		if err != nil {

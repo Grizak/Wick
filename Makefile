@@ -1,21 +1,24 @@
-.PHONY: release snapshot build clean check package dev test assets build-runtime
+.PHONY: release snapshot build clean check package dev test-go assets build-runtime
 
 DEV_OUT ?= ./dist/wick
 ROOT := $(CURDIR)
 GOOS_HOST := $(shell go env GOOS)
 GOARCH_HOST := $(shell go env GOARCH)
+TRIPLE_HOST := $(shell $(ROOT)/scripts/triple.sh $(GOOS_HOST)_$(GOARCH_HOST))
 LLVM_INCLUDE := $(ROOT)/src/internal/llvm/toolchain/include/$(GOOS_HOST)_$(GOARCH_HOST)
 MUSL_TOOLCHAIN := $(ROOT)/toolchains/musl/linux_amd64
-MUSL_CC := $(MUSL_TOOLCHAIN)/bin/x86_64-linux-musl-gcc
-MUSL_CXX := $(MUSL_TOOLCHAIN)/bin/x86_64-linux-musl-g++
+MUSL_CC := $(MUSL_TOOLCHAIN)/bin/$(TRIPLE_HOST)-gcc
+MUSL_CXX := $(MUSL_TOOLCHAIN)/bin/$(TRIPLE_HOST)-g++
 PREFIX := $(ROOT)/install/runtime-$(GOOS_HOST)-$(GOARCH_HOST)
 
 # Lazily evaluated, so the script only runs for targets that need it
 LDFLAGS_HOST = $(shell $(ROOT)/scripts/llvm-ldflags.sh $(GOOS_HOST)_$(GOARCH_HOST))
+CC_HOST = $(shell $(ROOT)/scripts/cc.sh $(GOOS_HOST)_$(GOARCH_HOST) $(MUSL_CC) $(CC))
+CXX_HOST = $(shell $(ROOT)/scripts/cxx.sh $(GOOS_HOST)_$(GOARCH_HOST) $(MUSL_CXX) $(CXX))
 
 dev: build-runtime assets
-	CC=$(MUSL_CC) \
-	CXX=$(MUSL_CXX) \
+	CC=$(CC_HOST) \
+	CXX=$(CXX_HOST) \
 	CGO_ENABLED=1 \
 	CGO_CFLAGS="-I$(LLVM_INCLUDE) -ffunction-sections -fdata-sections -flto" \
 	CGO_CXXFLAGS="-I$(LLVM_INCLUDE) -std=c++17 -ffunction-sections -fdata-sections -flto" \
@@ -26,7 +29,7 @@ dev: build-runtime assets
 
 TEST_FLAGS ?= -v ./src/...
 
-test: build-runtime assets
+test-go: build-runtime assets
 	CC=gcc \
 	CXX=g++ \
 	CGO_ENABLED=1 \
@@ -75,3 +78,11 @@ $(RUNTIME_BUILD_FILE): runtime/CMakeLists.txt
 build-runtime: $(RUNTIME_BUILD_FILE)
 	cmake --build $(RUNTIME_BUILD)
 	cmake --install $(RUNTIME_BUILD)
+
+E2E_BINARY ?= $(ROOT)/build/wick
+
+test-e2e: dev
+	go run ./scripts/test/e2e.go $(E2E_BINARY)
+
+test: test-go test-e2e
+	@echo Success!

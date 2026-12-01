@@ -27,9 +27,11 @@ func TestParseTypeString(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.input, func(t *testing.T) {
-			got, err := checker.ParseTypeString(tt.input)
-			if err != nil {
-				t.Fatalf("ParseTypeString(%q): %v", tt.input, err)
+			got := checker.ParseTypeString(tt.input)
+			for _, diag := range checker.Diags {
+				if diag.Err != nil {
+					t.Fatalf("ParseTypeString(%q): %v", tt.input, diag.Err)
+				}
 			}
 			if got.Name() != tt.name || got.LLVMType() != tt.llvm || got.SizeBytes() != tt.size {
 				t.Errorf("type = (%q, %q, %d), want (%q, %q, %d)",
@@ -39,8 +41,11 @@ func TestParseTypeString(t *testing.T) {
 	}
 
 	for _, invalid := range []string{"unknown", "[x]i32", "[3i32", "*"} {
-		if _, err := checker.ParseTypeString(invalid); err == nil {
-			t.Errorf("ParseTypeString(%q) succeeded, want error", invalid)
+		checker.ParseTypeString(invalid)
+		for _, diag := range checker.Diags {
+			if diag.Err != nil {
+				t.Errorf("ParseTypeString(%q) succeeded, want error", invalid)
+			}
 		}
 	}
 }

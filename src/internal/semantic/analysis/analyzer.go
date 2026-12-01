@@ -22,25 +22,24 @@ type Analyzer struct {
 	visiting       map[string]bool
 	loaded         map[string]bool
 	stack          []string
+	Diags          []types.Diagnostic
 }
 
 func NewAnalyzer() *Analyzer {
 	return &Analyzer{}
 }
 
-func (a *Analyzer) CheckProgram(prog *ast.NodeProgram) error {
+func (a *Analyzer) CheckProgram(prog *ast.NodeProgram) []types.Diagnostic {
 	return a.CheckProgramWithExterns(prog, nil)
 }
 
-func (a *Analyzer) CheckProgramWithExterns(prog *ast.NodeProgram, externs []ast.NodeExtern) error {
+func (a *Analyzer) CheckProgramWithExterns(prog *ast.NodeProgram, externs []ast.NodeExtern) []types.Diagnostic {
 	a.programs = nil
 	a.programsByPath = make(map[string]*ast.NodeProgram)
 	a.visiting = make(map[string]bool)
 	a.loaded = make(map[string]bool)
 	a.stack = nil
-	if err := a.validateTopLevelImports(prog); err != nil {
-		return err
-	}
+	a.validateTopLevelImports(prog)
 	rootPath := prog.Dir
 	for _, stmt := range prog.Statements {
 		if stmt.Import != nil && stmt.Import.Pos.Filename != "" {
@@ -50,15 +49,13 @@ func (a *Analyzer) CheckProgramWithExterns(prog *ast.NodeProgram, externs []ast.
 	}
 	rootPath, err := filepath.Abs(rootPath)
 	if err != nil {
-		return fmt.Errorf("resolve source path %q: %w", prog.Dir, err)
+		a.AddDiag(types.Diagnostic{Err: fmt.Errorf("resolve source path %q: %w", prog.Dir, err)})
 	}
 	rootPath = filepath.Clean(rootPath)
 	a.programsByPath[rootPath] = prog
 	a.visiting[rootPath] = true
 	a.stack = []string{rootPath}
-	if err := a.resolveImports(prog, rootPath); err != nil {
-		return err
-	}
+	a.resolveImports(prog, rootPath)
 	a.stack = nil
 	delete(a.visiting, rootPath)
 	a.loaded[rootPath] = true
@@ -70,14 +67,10 @@ func (a *Analyzer) CheckProgramWithExterns(prog *ast.NodeProgram, externs []ast.
 
 	for _, module := range a.programs {
 		tc := typesys.NewTypeChecker()
-		if err := a.defineImportedModules(tc, module); err != nil {
-			return err
-		}
-		if err := tc.CheckProgram(module); err != nil {
-			return err
-		}
+		a.defineImportedModules(tc, module)
+		tc.CheckProgram(module)
 	}
-	return nil
+	return a.Diags
 }
 
 func addExterns(statements []ast.NodeStatement, externs []ast.NodeExtern) []ast.NodeStatement {
@@ -104,7 +97,7 @@ func addExterns(statements []ast.NodeStatement, externs []ast.NodeExtern) []ast.
 	return append(added, statements...)
 }
 
-func (a *Analyzer) resolveImports(prog *ast.NodeProgram, currentPath string) error {
+func (a *Analyzer) resolveImports(prog *ast.NodeProgram, currentPath string) {
 	namespaces := make(map[string]string)
 	for i := range prog.Statements {
 		importNode := prog.Statements[i].Import
@@ -119,7 +112,7 @@ func (a *Analyzer) resolveImports(prog *ast.NodeProgram, currentPath string) err
 			utils.Debug("std hit")
 			dir, err := toolchain.StdlibPath()
 			if err != nil {
-				return err
+				a.AddDiag(types.Diagnostic{Err: err})
 			}
 			utils.Debug(fmt.Sprintf("resolvedPath=%s", resolvedPath))
 			trimmed := strings.TrimPrefix(resolvedPath, "std/")
@@ -131,30 +124,27 @@ func (a *Analyzer) resolveImports(prog *ast.NodeProgram, currentPath string) err
 		}
 		resolvedPath, err := filepath.Abs(resolvedPath)
 		if err != nil {
-			return a.errorAt(prog.Dir, fmt.Sprintf("cannot resolve module path %q: %v", importNode.Module, err), importNode.Pos)
+			a.errorAt(prog.Dir, fmt.Sprintf("cannot resolve module path %q: %v", importNode.Module, err), importNode.Pos)
 		}
 		resolvedPath = filepath.Clean(resolvedPath)
 
 		namespace := moduleNamespace(resolvedPath)
 		if !validIdentifier(namespace) {
-			return a.errorAt(prog.Dir, fmt.Sprintf("module filename %q does not produce a valid namespace", filepath.Base(resolvedPath)), importNode.Pos)
+			a.errorAt(prog.Dir, fmt.Sprintf("module filename %q does not produce a valid namespace", filepath.Base(resolvedPath)), importNode.Pos)
 		}
 		if previousPath, exists := namespaces[namespace]; exists && previousPath != resolvedPath {
-			return a.errorAt(prog.Dir, fmt.Sprintf("multiple modules use namespace %q", namespace), importNode.Pos)
+			a.errorAt(prog.Dir, fmt.Sprintf("multiple modules use namespace %q", namespace), importNode.Pos)
 		}
 		namespaces[namespace] = resolvedPath
 
 		if a.visiting[resolvedPath] {
 			cycle := append(append([]string(nil), a.stack...), resolvedPath)
-			return a.errorAt(prog.Dir, "cyclic module import: "+strings.Join(cycle, " -> "), importNode.Pos)
+			a.errorAt(prog.Dir, "cyclic module import: "+strings.Join(cycle, " -> "), importNode.Pos)
 		}
 
 		module, exists := a.programsByPath[resolvedPath]
 		if !exists {
-			module, err = a.parseModule(resolvedPath, prog.Dir, importNode)
-			if err != nil {
-				return err
-			}
+			module = a.parseModule(resolvedPath, prog.Dir, importNode)
 			a.programsByPath[resolvedPath] = module
 		}
 		importNode.Namespace = namespace
@@ -166,130 +156,96 @@ func (a *Analyzer) resolveImports(prog *ast.NodeProgram, currentPath string) err
 		}
 		a.visiting[resolvedPath] = true
 		a.stack = append(a.stack, resolvedPath)
-		if err := a.resolveImports(module, resolvedPath); err != nil {
-			return err
-		}
+		a.resolveImports(module, resolvedPath)
 		a.stack = a.stack[:len(a.stack)-1]
 		delete(a.visiting, resolvedPath)
 		a.loaded[resolvedPath] = true
 		a.programs = append(a.programs, module)
 	}
-	return nil
 }
 
-func (a *Analyzer) parseModule(path, importer string, importNode *ast.NodeImport) (*ast.NodeProgram, error) {
+func (a *Analyzer) parseModule(path, importer string, importNode *ast.NodeImport) *ast.NodeProgram {
 	content, err := os.ReadFile(path)
 	if err != nil {
-		return nil, a.errorAt(importer, fmt.Sprintf("failed to read module %q: %v", importNode.Module, err), importNode.Pos)
+		a.errorAt(importer, fmt.Sprintf("failed to read module %q: %v", importNode.Module, err), importNode.Pos)
+		return nil
 	}
 
 	lex := lexer.NewLexer(string(content), path)
 	tokens := make(chan types.LexerResult, 4096)
 	go lex.Tokenize(tokens)
-	module, err := parser.NewParser().Parse(tokens, filepath.Dir(path))
-	if err != nil {
-		return nil, err
-	}
-	if err := a.validateTopLevelImports(&module); err != nil {
-		return nil, err
-	}
+	module, diags := parser.NewParser().Parse(tokens, filepath.Dir(path))
+	a.AddDiag(diags...)
+	a.validateTopLevelImports(&module)
 
 	for _, stmt := range module.Statements {
 		if stmt.Import != nil || (stmt.VarDecl != nil && stmt.VarDecl.Expr.FuncDecl != nil) {
 			continue
 		}
-		return nil, a.errorAt(path, "imported modules may only contain function declarations and imports", stmtPosition(stmt))
+		a.errorAt(path, "imported modules may only contain function declarations and imports", stmtPosition(stmt))
 	}
-	return &module, nil
+	return &module
 }
 
-func (a *Analyzer) validateTopLevelImports(program *ast.NodeProgram) error {
-	return a.validateStatements(program.Statements, true, program.Dir)
+func (a *Analyzer) validateTopLevelImports(program *ast.NodeProgram) []types.Diagnostic {
+	a.validateStatements(program.Statements, true, program.Dir)
+	return a.Diags
 }
 
-func (a *Analyzer) validateStatements(statements []ast.NodeStatement, topLevel bool, filename string) error {
+func (a *Analyzer) validateStatements(statements []ast.NodeStatement, topLevel bool, filename string) {
 	for _, stmt := range statements {
 		if stmt.Import != nil && !topLevel {
-			return a.errorAt(filename, "imports are only allowed at the top level", stmt.Import.Pos)
+			a.errorAt(filename, "imports are only allowed at the top level", stmt.Import.Pos)
 		}
 		switch {
 		case stmt.VarDecl != nil:
-			if err := a.validateExpressionImports(stmt.VarDecl.Expr, filename); err != nil {
-				return err
-			}
+			a.validateExpressionImports(stmt.VarDecl.Expr, filename)
 		case stmt.VarAssign != nil:
-			if err := a.validateExpressionImports(stmt.VarAssign.Expr, filename); err != nil {
-				return err
-			}
+			a.validateExpressionImports(stmt.VarAssign.Expr, filename)
 		case stmt.Block != nil:
-			if err := a.validateStatements(stmt.Block.Statements, false, filename); err != nil {
-				return err
-			}
+			a.validateStatements(stmt.Block.Statements, false, filename)
 		case stmt.If != nil:
-			if err := a.validateExpressionImports(stmt.If.Condition, filename); err != nil {
-				return err
-			}
-			if err := a.validateStatements(stmt.If.Then.Statements, false, filename); err != nil {
-				return err
-			}
+			a.validateExpressionImports(stmt.If.Condition, filename)
+			a.validateStatements(stmt.If.Then.Statements, false, filename)
 			if stmt.If.Else != nil {
-				if err := a.validateStatements(stmt.If.Else.Statements, false, filename); err != nil {
-					return err
-				}
+				a.validateStatements(stmt.If.Else.Statements, false, filename)
 			}
 		case stmt.For != nil:
 			if stmt.For.Init != nil {
-				if err := a.validateStatements([]ast.NodeStatement{*stmt.For.Init}, false, filename); err != nil {
-					return err
-				}
+				a.validateStatements([]ast.NodeStatement{*stmt.For.Init}, false, filename)
 			}
 			if stmt.For.Condition != nil {
-				if err := a.validateExpressionImports(*stmt.For.Condition, filename); err != nil {
-					return err
-				}
+				a.validateExpressionImports(*stmt.For.Condition, filename)
 			}
 			if stmt.For.Post != nil {
-				if err := a.validateStatements([]ast.NodeStatement{*stmt.For.Post}, false, filename); err != nil {
-					return err
-				}
+				a.validateStatements([]ast.NodeStatement{*stmt.For.Post}, false, filename)
 			}
-			if err := a.validateStatements(stmt.For.Body.Statements, false, filename); err != nil {
-				return err
-			}
+			a.validateStatements(stmt.For.Body.Statements, false, filename)
 		case stmt.Exit != nil:
-			if err := a.validateExpressionImports(stmt.Exit.Expr, filename); err != nil {
-				return err
-			}
+			a.validateExpressionImports(stmt.Exit.Expr, filename)
 		case stmt.Return != nil && stmt.Return.Expr != nil:
-			if err := a.validateExpressionImports(*stmt.Return.Expr, filename); err != nil {
-				return err
-			}
+			a.validateExpressionImports(*stmt.Return.Expr, filename)
 		}
 	}
-	return nil
 }
 
-func (a *Analyzer) validateExpressionImports(expr ast.NodeExpression, filename string) error {
+func (a *Analyzer) validateExpressionImports(expr ast.NodeExpression, filename string) {
 	if expr.FuncDecl != nil {
-		return a.validateStatements(expr.FuncDecl.Body.Statements, false, filename)
+		a.validateStatements(expr.FuncDecl.Body.Statements, false, filename)
 	}
 	if expr.BinExpr != nil {
-		if err := a.validateExpressionImports(expr.BinExpr.Left, filename); err != nil {
-			return err
-		}
-		return a.validateExpressionImports(expr.BinExpr.Right, filename)
+		a.validateExpressionImports(expr.BinExpr.Left, filename)
+		a.validateExpressionImports(expr.BinExpr.Right, filename)
+		return
 	}
 	if expr.FuncCall != nil {
 		for _, arg := range expr.FuncCall.Args {
-			if err := a.validateExpressionImports(arg, filename); err != nil {
-				return err
-			}
+			a.validateExpressionImports(arg, filename)
 		}
 	}
-	return nil
 }
 
-func (a *Analyzer) defineImportedModules(tc *typesys.TypeChecker, prog *ast.NodeProgram) error {
+func (a *Analyzer) defineImportedModules(tc *typesys.TypeChecker, prog *ast.NodeProgram) {
 	for _, stmt := range prog.Statements {
 		if stmt.Import == nil || stmt.Import.Program == nil {
 			continue
@@ -301,18 +257,14 @@ func (a *Analyzer) defineImportedModules(tc *typesys.TypeChecker, prog *ast.Node
 				continue
 			}
 			expr := decl.Expr
-			functionType, err := tc.InferType(&expr)
-			if err != nil {
-				return err
-			}
+			functionType := tc.InferType(&expr)
 			if _, exists := functions[decl.Name]; exists {
-				return a.errorAt(stmt.Import.Program.Dir, fmt.Sprintf("duplicate function declaration: %s", decl.Name), decl.Pos)
+				a.errorAt(stmt.Import.Program.Dir, fmt.Sprintf("duplicate function declaration: %s", decl.Name), decl.Pos)
 			}
 			functions[decl.Name] = functionType
 		}
 		tc.DefineModule(stmt.Import.Namespace, functions)
 	}
-	return nil
 }
 
 func moduleNamespace(path string) string {
@@ -360,10 +312,14 @@ func stmtPosition(stmt ast.NodeStatement) types.Position {
 	}
 }
 
-func (a *Analyzer) errorAt(file, msg string, pos types.Position) *types.CompileError {
-	return &types.CompileError{
+func (a *Analyzer) errorAt(file, msg string, pos types.Position) {
+	a.AddDiag(types.Diagnostic{Err: &types.CompileError{
 		File: file,
 		Pos:  &pos,
 		Msg:  msg,
-	}
+	}})
+}
+
+func (a *Analyzer) AddDiag(diags ...types.Diagnostic) {
+	a.Diags = append(a.Diags, diags...)
 }
