@@ -64,6 +64,7 @@ jobs:
         env:
           PROJECT_ROOT: ${{ github.workspace }}
       - name: Test
+        if: github.ref_type != 'tag'
         run: |
           make test-e2e
       - name: Check git status
@@ -122,6 +123,20 @@ jobs:
           # tell git to ignore musl changes (tracked files)
           git ls-files -z toolchains/musl/ | xargs -0 git update-index --skip-worktree --
           git status --porcelain # should be clean
+      - name: Join tailnet
+        uses: tailscale/github-action@v3
+        with:
+          oauth-client-id: ${{ secrets.TS_CLIENT_ID }}
+          oauth-secret: ${{ secrets.TS_CLIENT_SECRET }}
+          tags: tag:ci
+
+      - name: Install sccache
+        uses: taiki-e/install-action@v2
+        with:
+          tool: sccache
+
+      - name: Start sccache
+        run: sccache --start-server
       - uses: msys2/setup-msys2@v2
         id: msys2
         with:
@@ -153,6 +168,10 @@ jobs:
           args: release --clean --skip=publish --config .goreleaser.windows-amd64.yaml
         env:
           PROJECT_ROOT: ${{ github.workspace }}
+      - name: Test
+        if: github.ref_type != 'tag'
+        run: |
+          make test-e2e
       - name: Check git status
         if: github.ref_type != 'tag'
         run: |
@@ -197,6 +216,20 @@ jobs:
           # tell git to ignore musl changes (tracked files)
           git ls-files -z toolchains/musl/ | xargs -0 git update-index --skip-worktree --
           git status --porcelain # should be clean
+      - name: Join tailnet
+        uses: tailscale/github-action@v3
+        with:
+          oauth-client-id: ${{ secrets.TS_CLIENT_ID }}
+          oauth-secret: ${{ secrets.TS_CLIENT_SECRET }}
+          tags: tag:ci
+
+      - name: Install sccache
+        uses: taiki-e/install-action@v2
+        with:
+          tool: sccache
+
+      - name: Start sccache
+        run: sccache --start-server
       - uses: msys2/setup-msys2@v2
         id: msys2
         with:
@@ -225,6 +258,10 @@ jobs:
           args: release --clean --skip=publish --config .goreleaser.windows-arm64.yaml
         env:
           PROJECT_ROOT: ${{ github.workspace }}
+      - name: Test
+        if: github.ref_type != 'tag'
+        run: |
+          make test-e2e
       - name: Check git status
         if: github.ref_type != 'tag'
         run: |
@@ -269,6 +306,20 @@ jobs:
           # tell git to ignore musl changes (tracked files)
           git ls-files -z toolchains/musl/ | xargs -0 git update-index --skip-worktree --
           git status --porcelain # should be clean
+      - name: Join tailnet
+        uses: tailscale/github-action@v3
+        with:
+          oauth-client-id: ${{ secrets.TS_CLIENT_ID }}
+          oauth-secret: ${{ secrets.TS_CLIENT_SECRET }}
+          tags: tag:ci
+
+      - name: Install sccache
+        uses: taiki-e/install-action@v2
+        with:
+          tool: sccache
+
+      - name: Start sccache
+        run: sccache --start-server
       - name: Export LLVM link flags
         shell: bash
         run: |
@@ -283,6 +334,10 @@ jobs:
           args: release --clean --skip=publish --config .goreleaser.darwin.yaml
         env:
           PROJECT_ROOT: ${{ github.workspace }}
+      - name: Test
+        if: github.ref_type != 'tag'
+        run: |
+          make test-e2e
       - name: Check git status
         if: github.ref_type != 'tag'
         run: |
