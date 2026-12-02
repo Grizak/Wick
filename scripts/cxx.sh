@@ -9,7 +9,7 @@ case "$platform" in
     echo "$2"
     ;;
   windows_*)
-    echo "$3"
+    echo $(cygpath -m "$3")
     ;;
   darwin_*)
     echo "clang++"
