@@ -1,4 +1,4 @@
-.PHONY: release snapshot build clean check package dev test-go assets build-runtime
+.PHONY: release snapshot build clean check package dev test-go assets build-runtime setup test test-e2e
 
 DEV_OUT ?= ./dist/wick
 ROOT := $(CURDIR)
@@ -17,20 +17,28 @@ CC_HOST = $(shell $(ROOT)/scripts/cc.sh $(GOOS_HOST)_$(GOARCH_HOST) $(MUSL_CC) $
 CXX_HOST = $(shell $(ROOT)/scripts/cxx.sh $(GOOS_HOST)_$(GOARCH_HOST) $(MUSL_CXX) $(CXX))
 
 ifeq ($(GOOS_HOST),linux)
-GO_LDFLAGS := "-X main.version=dev -linkmode=external -extldflags=-static"
+GO_LDFLAGS := -X main.version=dev -linkmode=external -extldflags=-static
+CGO_EXTRA_CFLAGS :=
+CGO_EXTRA_CXXFLAGS :=
+else ifeq ($(GOOS_HOST),windows)
+GO_LDFLAGS := -X main.version=dev -linkmode=external
+CGO_EXTRA_CFLAGS := -DCINDEX_NO_EXPORTS
+CGO_EXTRA_CXXFLAGS := -DCINDEX_NO_EXPORTS
 else
-GO_LDFLAGS := "-X main.version=dev -linkmode=external"
+GO_LDFLAGS := -X main.version=dev -linkmode=external
+CGO_EXTRA_CFLAGS :=
+CGO_EXTRA_CXXFLAGS :=
 endif
 
 dev: build-runtime assets
 	CC=$(CC_HOST) \
 	CXX=$(CXX_HOST) \
 	CGO_ENABLED=1 \
-	CGO_CFLAGS="-I$(LLVM_INCLUDE) -ffunction-sections -fdata-sections -flto" \
-	CGO_CXXFLAGS="-I$(LLVM_INCLUDE) -std=c++17 -ffunction-sections -fdata-sections -flto" \
+	CGO_CFLAGS="-I$(LLVM_INCLUDE) -ffunction-sections -fdata-sections -flto $(CGO_EXTRA_CFLAGS)" \
+	CGO_CXXFLAGS="-I$(LLVM_INCLUDE) -std=c++17 -ffunction-sections -fdata-sections -flto $(CGO_EXTRA_CXXFLAGS)" \
 	CGO_LDFLAGS="$(LDFLAGS_HOST)" \
 	go build -tags "byollvm llvm20" \
-	-ldflags $(GO_LDFLAGS) \
+	-ldflags "$(GO_LDFLAGS)" \
 	-o "$(DEV_OUT)" ./src/cmd/wick
 
 TEST_FLAGS ?= -v ./src/...
@@ -85,7 +93,7 @@ build-runtime: $(RUNTIME_BUILD_FILE)
 	cmake --build $(RUNTIME_BUILD)
 	cmake --install $(RUNTIME_BUILD)
 
-E2E_BINARY ?= $(ROOT)/build/wick
+E2E_BINARY ?= $(DEV_OUT)
 
 test-e2e: dev
 	go run ./scripts/test/e2e.go $(E2E_BINARY)
