@@ -16,6 +16,12 @@ LDFLAGS_HOST = $(shell $(ROOT)/scripts/llvm-ldflags.sh $(GOOS_HOST)_$(GOARCH_HOS
 CC_HOST = $(shell $(ROOT)/scripts/cc.sh $(GOOS_HOST)_$(GOARCH_HOST) $(MUSL_CC) $(CC))
 CXX_HOST = $(shell $(ROOT)/scripts/cxx.sh $(GOOS_HOST)_$(GOARCH_HOST) $(MUSL_CXX) $(CXX))
 
+ifeq ($(GOOS_HOST),linux)
+GO_LDFLAGS := "-X main.version=dev -linkmode=external -extldflags=-static"
+else
+GO_LDFLAGS := "-X main.version=dev -linkmode=external"
+endif
+
 dev: build-runtime assets
 	CC=$(CC_HOST) \
 	CXX=$(CXX_HOST) \
@@ -24,7 +30,7 @@ dev: build-runtime assets
 	CGO_CXXFLAGS="-I$(LLVM_INCLUDE) -std=c++17 -ffunction-sections -fdata-sections -flto" \
 	CGO_LDFLAGS="$(LDFLAGS_HOST)" \
 	go build -tags "byollvm llvm20" \
-	-ldflags "-X main.version=dev -linkmode=external -extldflags=-static" \
+	-ldflags $(GO_LDFLAGS) \
 	-o "$(DEV_OUT)" ./src/cmd/wick
 
 TEST_FLAGS ?= -v ./src/...
