@@ -2,7 +2,7 @@
 # Prints the c compiler for one platform, e.g. "linux_amd64"
 set -euo pipefail
 
-platform=${1:?usage: cc.sh <platform>}
+platform=${1:?usage: cc.sh <platform> <linux_cc> <windows_cc>}
 
 case "$platform" in
   linux_*)
