@@ -5,36 +5,19 @@ import (
 	"github.com/Grizak/Wick/src/internal/types"
 )
 
-func (p *Parser) parseVarDecl(isConst bool) (*ast.NodeVarDecl, error) {
-	name, err := p.expect(types.TokenIdent)
-	if err != nil {
-		return nil, err
-	}
+func (p *Parser) parseVarDecl(isConst bool) *ast.NodeVarDecl {
+	name := p.expect(types.TokenIdent)
 
 	var typeName *string
-	if token, err := p.peek(0); err != nil {
-		return nil, err
-	} else if token.Type == types.TokenColon {
-		_, err := p.consume()
-		if err != nil {
-			return nil, err
-		}
-		typeStr, err := p.parseType()
-		if err != nil {
-			return nil, err
-		}
+	if token := p.peek(0); token.Type == types.TokenColon {
+		p.consume()
+		typeStr := p.parseType()
 		typeName = &typeStr
 	}
 
-	_, err = p.expect(types.TokenEquals)
-	if err != nil {
-		return nil, err
-	}
+	p.expect(types.TokenEquals)
 
-	expr, err := p.parseComparison()
-	if err != nil {
-		return &ast.NodeVarDecl{}, err
-	}
+	expr := p.parseComparison()
 
 	return &ast.NodeVarDecl{
 		Name:  *name.Value,
@@ -42,26 +25,17 @@ func (p *Parser) parseVarDecl(isConst bool) (*ast.NodeVarDecl, error) {
 		Expr:  expr,
 		Const: isConst,
 		Pos:   expr.Pos,
-	}, nil
+	}
 }
 
-func (p *Parser) parseVarAssign() (*ast.NodeVarAssign, error) {
-	name, err := p.expect(types.TokenIdent)
-	if err != nil {
-		return nil, err
-	}
-	_, err = p.expect(types.TokenEquals)
-	if err != nil {
-		return nil, err
-	}
-	expr, err := p.parseComparison()
-	if err != nil {
-		return nil, err
-	}
+func (p *Parser) parseVarAssign() *ast.NodeVarAssign {
+	name := p.expect(types.TokenIdent)
+	p.expect(types.TokenEquals)
+	expr := p.parseComparison()
 
 	return &ast.NodeVarAssign{
 		Name: *name.Value,
 		Expr: expr,
 		Pos:  expr.Pos,
-	}, nil
+	}
 }

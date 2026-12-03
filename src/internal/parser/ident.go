@@ -8,32 +8,21 @@ import (
 	"github.com/Grizak/Wick/src/internal/utils"
 )
 
-func (p *Parser) parseIdent(token types.Token) (*ast.NodeStatement, error) {
-	next, err := p.peek(1)
+func (p *Parser) parseIdent(token types.Token) *ast.NodeStatement {
+	next := p.peek(1)
 	utils.Debug(fmt.Sprintf("[parseIdent]: next=%s", next.Type))
-	if err != nil {
-		return nil, err
-	}
 	switch next.Type {
 	case types.TokenEquals:
-		assign, err := p.parseVarAssign()
-		if err != nil {
-			return nil, err
-		}
-		return &ast.NodeStatement{VarAssign: assign}, nil
+		assign := p.parseVarAssign()
+		return &ast.NodeStatement{VarAssign: assign}
 	case types.TokenOpenParen:
-		call, err := p.parseFuncCall()
-		if err != nil {
-			return nil, err
-		}
-		return &ast.NodeStatement{FuncCall: &call}, nil
+		call := p.parseFuncCall()
+		return &ast.NodeStatement{FuncCall: &call}
 	case types.TokenDot:
-		call, err := p.parseFuncCall()
-		if err != nil {
-			return nil, err
-		}
-		return &ast.NodeStatement{FuncCall: &call}, nil
+		call := p.parseFuncCall()
+		return &ast.NodeStatement{FuncCall: &call}
 	default:
-		return nil, p.error("expected `=` or `(` after identifier", token)
+		p.error("expected `=` or `(` after identifier", token)
+		return nil
 	}
 }

@@ -1,6 +1,7 @@
 package compiler
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -151,8 +152,12 @@ func compileInputs(opts BuildOptions, tm llvm.TargetMachine) (string, []string, 
 	}()
 
 	parser := parser.NewParser()
-	program, err := parser.Parse(output, filepath.Dir(opts.Input[0]))
-	if err != nil {
+	program, diags := parser.Parse(output, filepath.Dir(opts.Input[0]))
+	if len(diags) > 0 {
+		var err error
+		for _, diag := range diags {
+			err = errors.Join(err, diag.Err)
+		}
 		return "", nil, err
 	}
 
@@ -166,7 +171,14 @@ func compileInputs(opts BuildOptions, tm llvm.TargetMachine) (string, []string, 
 	}
 
 	sa := analysis.NewAnalyzer()
-	if err := sa.CheckProgramWithExterns(&program, runtimeExterns); err != nil {
+	err = nil
+	if diags := sa.CheckProgramWithExterns(&program, runtimeExterns); len(diags) > 0 {
+		for _, diag := range diags {
+			err = errors.Join(diag.Err)
+		}
+	}
+
+	if err != nil {
 		return "", nil, err
 	}
 
