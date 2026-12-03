@@ -87,7 +87,7 @@ func main() {
 		outFile := filepath.Join(outDir, "out")
 
 		args := append([]string{spec.Cmd}, spec.Args...)
-		args = append(args, wkFile, "-o", outFile)
+		args = append(args, wkFile, "-do", outFile)
 
 		timeout := spec.TimeoutSeconds
 		if timeout == 0 {
