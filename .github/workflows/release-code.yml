@@ -1,0 +1,58 @@
+name: Release VS Code Extension
+
+on:
+  push:
+    tags:
+      - "code-v*"
+  workflow_dispatch:
+  pull_request:
+    branches:
+      - master
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # for the GitHub Release upload
+      id-token: write # <-- required for trusted publishing
+    defaults:
+      run:
+        working-directory: editors/vscode
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - run: npm ci
+      - run: npm run compile
+
+      - name: Set version from tag
+        run: |
+          VERSION=${GITHUB_REF#refs/tags/code-v}
+          echo "Releasing extension v$VERSION"
+          npm version "$VERSION" --no-git-tag-version --allow-same-version
+          grep '"version"' package.json
+
+      - name: Package
+        run: npx @vscode/vsce package --no-yarn
+
+      - name: Publish to Marketplace
+        if: github.ref_type == 'tag'
+        run: npx @vscode/vsce publish --no-yarn --oidc
+
+      # - name: Publish to Open VSX (PAT TEMPORARY)
+      #   if: github.ref_type == 'tag'
+      #   run: npx ovsx publish *.vsix
+      #   env:
+      #     OVSX_PAT: ${{ secrets.OVSX_PAT }}
+
+      - name: Upload VSIX to GitHub Release
+        uses: softprops/action-gh-release@v2
+        if: github.ref_type == 'tag'
+        with:
+          tag_name: ${{ github.ref_name }}
+          name: Wick VS Code Extension ${{ github.ref_name }}
+          files: editors/vscode/*.vsix
+          generate_release_notes: true

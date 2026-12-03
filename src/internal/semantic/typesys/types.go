@@ -3,6 +3,7 @@ package typesys
 import (
 	"fmt"
 	"strconv"
+	"strings"
 
 	"github.com/Grizak/Wick/src/internal/ast"
 	"github.com/Grizak/Wick/src/internal/types"
@@ -331,8 +332,11 @@ func TryCoerce(from, to types.Type) bool {
 // Supports: i32, i64, f64, bool, string, int, float, *Type, [N]Type
 func (tc *TypeChecker) ParseTypeString(typeStr string) types.Type {
 	// Handle pointer types
-	if len(typeStr) > 0 && typeStr[0] == '*' {
+	if strings.HasPrefix(typeStr, "*") {
 		innerType := tc.ParseTypeString(typeStr[1:])
+		if innerType == nil {
+			return nil
+		}
 		return &PointerType{PointsTo: innerType}
 	}
 

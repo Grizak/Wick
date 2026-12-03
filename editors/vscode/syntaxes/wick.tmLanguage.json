@@ -1,0 +1,13 @@
+{
+  "name": "Wick",
+  "scopeName": "source.wick",
+  "patterns": [
+    {
+      "match": "\\b(fn|let|if|else|for|while|return|extern|struct|enum)\\b",
+      "name": "keyword.control.wick"
+    },
+    { "match": "//.*$", "name": "comment.line.double-slash.wick" },
+    { "match": "\"[^\"]*\"", "name": "string.quoted.double.wick" },
+    { "match": "\\b[0-9]+\\b", "name": "constant.numeric.wick" }
+  ]
+}

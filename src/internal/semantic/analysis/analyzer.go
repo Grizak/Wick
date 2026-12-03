@@ -69,6 +69,7 @@ func (a *Analyzer) CheckProgramWithExterns(prog *ast.NodeProgram, externs []ast.
 		tc := typesys.NewTypeChecker()
 		a.defineImportedModules(tc, module)
 		tc.CheckProgram(module)
+		a.AddDiag(tc.Diags...)
 	}
 	return a.Diags
 }
@@ -98,6 +99,10 @@ func addExterns(statements []ast.NodeStatement, externs []ast.NodeExtern) []ast.
 }
 
 func (a *Analyzer) resolveImports(prog *ast.NodeProgram, currentPath string) {
+	if prog == nil {
+		return
+	}
+
 	namespaces := make(map[string]string)
 	for i := range prog.Statements {
 		importNode := prog.Statements[i].Import
@@ -140,13 +145,19 @@ func (a *Analyzer) resolveImports(prog *ast.NodeProgram, currentPath string) {
 		if a.visiting[resolvedPath] {
 			cycle := append(append([]string(nil), a.stack...), resolvedPath)
 			a.errorAt(prog.Dir, "cyclic module import: "+strings.Join(cycle, " -> "), importNode.Pos)
+			continue
 		}
 
 		module, exists := a.programsByPath[resolvedPath]
 		if !exists {
 			module = a.parseModule(resolvedPath, prog.Dir, importNode)
+			if module == nil {
+				// parseModule should already have recorded a diagnostic.
+				continue
+			}
 			a.programsByPath[resolvedPath] = module
 		}
+
 		importNode.Namespace = namespace
 		importNode.ResolvedPath = resolvedPath
 		importNode.Program = module

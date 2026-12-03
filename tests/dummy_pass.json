@@ -1,0 +1,8 @@
+{
+  "cmd": "build",
+  "args": [],
+  "exit_code": 0,
+  "stdout_contains": [],
+  "stderr_contains": [],
+  "diagnostics": []
+}

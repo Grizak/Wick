@@ -93,7 +93,7 @@ let result = math.subtract(1, 2)`)
 	var err error
 	if len(diags) > 0 {
 		for _, diag := range diags {
-			err = errors.Join(diag.Err)
+			err = errors.Join(err, diag.Err)
 		}
 	}
 	if err == nil || !strings.Contains(err.Error(), "undeclared function: math.subtract") {

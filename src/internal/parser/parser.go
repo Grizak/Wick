@@ -177,23 +177,23 @@ func (p *Parser) AddLibs(libs string) {
 }
 
 func (p *Parser) expectSep() {
-	utils.Debug("[expectSep]")
-	consumed := false
+	consumedAny := false
+
 	for {
-		if ok := p.tryConsume(types.TokenSemicolon); ok {
-			consumed = true
+		if p.tryConsume(types.TokenSemicolon) {
+			consumedAny = true
+			continue
+		}
+		if p.tryConsume(types.TokenNewline) {
+			consumedAny = true
 			continue
 		}
 
-		if ok := p.tryConsume(types.TokenNewline); ok {
-			consumed = true
-			continue
-		}
-
-		if !consumed {
+		if !consumedAny {
 			token := p.peek(0)
 			p.error("expected semicolon or newline", token)
 		}
+		return
 	}
 }
 

@@ -96,7 +96,7 @@ build-runtime: $(RUNTIME_BUILD_FILE)
 E2E_BINARY ?= $(DEV_OUT)
 
 test-e2e: dev
-	go run ./scripts/test/e2e.go $(E2E_BINARY)
+	go run ./scripts/test/e2e.go --binary $(E2E_BINARY) --testDir tests/
 
 test: test-go test-e2e
 	@echo Success!

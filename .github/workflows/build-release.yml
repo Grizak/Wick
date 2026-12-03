@@ -4,7 +4,7 @@ on:
   push:
     tags:
       - "v*"
-  pull_request: # Has to succeed before a merge
+  pull_request:
     branches:
       - master
 

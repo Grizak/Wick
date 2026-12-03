@@ -41,12 +41,17 @@ func TestParseTypeString(t *testing.T) {
 	}
 
 	for _, invalid := range []string{"unknown", "[x]i32", "[3i32", "*"} {
-		checker.ParseTypeString(invalid)
-		for _, diag := range checker.Diags {
-			if diag.Err != nil {
-				t.Errorf("ParseTypeString(%q) succeeded, want error", invalid)
+		t.Run(invalid, func(t *testing.T) {
+			checker.Diags = nil
+			got := checker.ParseTypeString(invalid)
+
+			if got != nil {
+				t.Errorf("ParseTypeString(%q) = %v, want nil", invalid, got)
 			}
-		}
+			if len(checker.Diags) == 0 || checker.Diags[0].Err == nil {
+				t.Errorf("ParseTypeString(%q) produced no error diagnostic, want one", invalid)
+			}
+		})
 	}
 }
 
