@@ -29,6 +29,7 @@ jobs:
       - run: npm run compile
 
       - name: Set version from tag
+        if: github.ref_type == 'tag'
         run: |
           VERSION=${GITHUB_REF#refs/tags/code-v}
           echo "Releasing extension v$VERSION"
