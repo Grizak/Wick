@@ -97,12 +97,25 @@ func main() {
 
 		cmd := exec.CommandContext(ctx, *binary, args...)
 		cmd.Stdin = strings.NewReader(spec.Stdin)
-		out, _ := cmd.CombinedOutput()
-		exitCode := cmd.ProcessState.ExitCode()
-		cancel()
+		out, runErr := cmd.CombinedOutput()
 
 		if ctx.Err() == context.DeadlineExceeded {
-			fmt.Printf("FAIL %s: timed out after %ds (likely infinite loop)\n", base, timeout)
+			cancel()
+			fmt.Printf("FAIL %s: timed out after %ds\n", base, timeout)
+			failed = true
+			continue
+		}
+		cancel()
+
+		if cmd.ProcessState == nil {
+			fmt.Printf("FAIL %s: process did not start: %v\ncommand: %q %q\n", base, runErr, *binary, args)
+			failed = true
+			continue
+		}
+
+		exitCode := cmd.ProcessState.ExitCode()
+		if runErr != nil && exitCode == 0 {
+			fmt.Printf("FAIL %s: command error: %v\noutput:\n%s\n", base, runErr, out)
 			failed = true
 			continue
 		}
