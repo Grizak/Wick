@@ -6,6 +6,11 @@
   "engines": {
     "vscode": "^1.85.0"
   },
+  "repository": {
+    "url": "https://github.com/Grizak/Wick",
+    "type": "git",
+    "directory": "editors/vscode"
+  },
   "categories": [
     "Programming Languages"
   ],
