@@ -1,9 +1,9 @@
 .PHONY: release snapshot build clean check package dev test-go assets build-runtime setup test test-e2e
 
-DEV_OUT ?= ./dist/wick
 ROOT := $(CURDIR)
 GOOS_HOST := $(shell go env GOOS)
 GOARCH_HOST := $(shell go env GOARCH)
+DEV_OUT ?= ./dist/wick$(if $(filter windows,$(GOOS_HOST)),.exe,)
 TRIPLE_HOST := $(shell $(ROOT)/scripts/triple.sh $(GOOS_HOST)_$(GOARCH_HOST))
 LLVM_INCLUDE := $(ROOT)/src/internal/llvm/toolchain/include/$(GOOS_HOST)_$(GOARCH_HOST)
 MUSL_TOOLCHAIN := $(ROOT)/toolchains/musl/linux_$(GOARCH_HOST)
