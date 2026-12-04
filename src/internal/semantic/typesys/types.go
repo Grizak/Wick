@@ -128,6 +128,9 @@ func (tc *TypeChecker) CheckExit(exit *ast.NodeExit) {
 
 func (tc *TypeChecker) CheckVarDecl(decl *ast.NodeVarDecl) {
 	exprType := tc.CheckExpression(decl.Expr)
+	if exprType.Name() == "" {
+		return
+	}
 	if decl.Type != nil {
 		// Parse the declared type string
 		declaredType := tc.ParseTypeString(*decl.Type)
