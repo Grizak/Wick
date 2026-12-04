@@ -128,7 +128,7 @@ func (tc *TypeChecker) CheckExit(exit *ast.NodeExit) {
 
 func (tc *TypeChecker) CheckVarDecl(decl *ast.NodeVarDecl) {
 	exprType := tc.CheckExpression(decl.Expr)
-	if exprType.Name() == "" {
+	if exprType == nil || exprType.Name() == "" {
 		return
 	}
 	if decl.Type != nil {
@@ -145,7 +145,7 @@ func (tc *TypeChecker) CheckVarDecl(decl *ast.NodeVarDecl) {
 
 func (tc *TypeChecker) CheckVarAssign(assign *ast.NodeVarAssign) {
 	exprType := tc.CheckExpression(assign.Expr)
-	if exprType.Name() == "" {
+	if exprType == nil || exprType.Name() == "" {
 		return
 	}
 	varType, exists := tc.env.Lookup(assign.Name)
