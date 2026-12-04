@@ -46,7 +46,6 @@ func (p *Parser) parseParam() *ast.NodeParam {
 	name := p.expect(types.TokenIdent)
 
 	if name.Value == nil {
-		p.error("Expected ident or `)`", name)
 		return nil
 	}
 

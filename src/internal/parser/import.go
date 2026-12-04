@@ -11,6 +11,9 @@ func (p *Parser) parseImportStmt() *ast.NodeImport {
 
 	// Expect a string literal for the module path
 	pathToken := p.expect(types.TokenStringLit)
+	if pathToken.Value == nil {
+		return nil
+	}
 	// Create the import statement node
 	importStmt := &ast.NodeImport{
 		Module: *pathToken.Value,
