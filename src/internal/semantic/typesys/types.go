@@ -282,6 +282,9 @@ func (tc *TypeChecker) InferType(expr *ast.NodeExpression) types.Type {
 			defaultType := tc.InferType(p.Default)
 			if p.Type != nil {
 				declaredType := tc.ParseTypeString(*p.Type)
+				if declaredType == nil {
+					return nil
+				}
 				if !declaredType.Equals(defaultType) && !TryCoerce(defaultType, declaredType) {
 					tc.error(fmt.Sprintf(
 						"parameter '%s': default value type %s does not match declared type %s",
