@@ -92,7 +92,7 @@ $(RUNTIME_BUILD_FILE): runtime/CMakeLists.txt
 
 build-runtime: $(RUNTIME_BUILD_FILE)
 	grep -E 'CMAKE_C_COMPILER(:FILEPATH|:STRING)?=|CMAKE_C_COMPILER_TARGET|CMAKE_C_FLAGS' $(RUNTIME_BUILD)/CMakeCache.txt
-  cmake --build $(RUNTIME_BUILD) --verbose	
+	cmake --build $(RUNTIME_BUILD) --verbose
 	cmake --install $(RUNTIME_BUILD)
 
 E2E_BINARY ?= $(DEV_OUT)

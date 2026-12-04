@@ -184,10 +184,10 @@ jobs:
           args: release --clean --skip=publish --config .goreleaser.windows-amd64.yaml
         env:
           PROJECT_ROOT: ${{ github.workspace }}
-      - name: Test
-        if: github.ref_type != 'tag'
+
+      - name: Build the runtime
         run: |
-          make test-e2e
+          make build-runtime
 
       - name: Inspect runtime object directives
         if: github.ref_type != 'tag'
@@ -199,6 +199,11 @@ jobs:
             -exec sh -c 'echo "=== $1"; llvm-readobj --coff-directives "$1"' _ {} \;
 
           grep -n -E 'runtime\.c|args\.c' build/compile_commands.json
+
+      - name: Test
+        if: github.ref_type != 'tag'
+        run: |
+          make test-e2e
 
       - name: Check git status
         if: github.ref_type != 'tag'
