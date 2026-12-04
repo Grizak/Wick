@@ -1,6 +1,6 @@
 {
   "name": "wicklang-vscode",
-  "displayName": "Wick Language",
+  "displayName": "Wick Language Support",
   "description": "Wick language support",
   "version": "0.1.0",
   "engines": {
