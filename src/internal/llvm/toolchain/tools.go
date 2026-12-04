@@ -83,12 +83,7 @@ func RuntimeLibFile(platform string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	var libFile string
-	if strings.HasPrefix(platform, "windows") {
-		libFile = filepath.Join(dir, "wick_runtime.lib")
-	} else {
-		libFile = filepath.Join(dir, "libwick_runtime.a")
-	}
+	libFile := filepath.Join(dir, "libwick_runtime.a")
 	return libFile, nil
 }
 

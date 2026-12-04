@@ -9,11 +9,11 @@ import (
 )
 
 func (g *Generator) generateExtern(extern *ast.NodeExtern) error {
-	utils.Debug(fmt.Sprintf("EXTERN CALLED, name=%s", extern.Name))
-
 	if extern == nil {
 		return fmt.Errorf("nil extern declaration")
 	}
+
+	utils.Debug(fmt.Sprintf("EXTERN CALLED, name=%s", extern.Name))
 
 	var params []ast.NodeParam
 	if extern.Params != nil {
@@ -30,7 +30,18 @@ func (g *Generator) generateExtern(extern *ast.NodeExtern) error {
 		return g.error(err.Error(), extern.Pos)
 	}
 
-	fnValue := llvm.AddFunction(g.module, extern.Name, g.llvmType(fnType))
+	llvmFnType := g.llvmType(fnType)
+	fnValue := g.module.NamedFunction(extern.Name)
+
+	if fnValue.IsNil() {
+		fnValue = llvm.AddFunction(g.module, extern.Name, llvmFnType)
+	} else if fnValue.GlobalValueType() != llvmFnType {
+		return g.error(
+			fmt.Sprintf("extern %q redeclared with a conflicting function type", extern.Name),
+			extern.Pos,
+		)
+	}
+
 	sym := Symbol{
 		llvmValue:  fnValue,
 		isConst:    true,
