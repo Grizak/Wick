@@ -193,12 +193,12 @@ jobs:
         if: github.ref_type != 'tag'
         shell: msys2 {0}
         run: |
-          find build -type f \( -name 'runtime.c.obj' -o -name 'args.c.obj' -o -name 'runtime.c.o' -o -name 'args.c.o' \) -print
+          find runtime/build -type f \( -name 'runtime.c.obj' -o -name 'args.c.obj' -o -name 'runtime.c.o' -o -name 'args.c.o' \) -print
 
-          find build -type f \( -name 'runtime.c.obj' -o -name 'args.c.obj' -o -name 'runtime.c.o' -o -name 'args.c.o' \) \
+          find runtime/build -type f \( -name 'runtime.c.obj' -o -name 'args.c.obj' -o -name 'runtime.c.o' -o -name 'args.c.o' \) \
             -exec sh -c 'echo "=== $1"; llvm-readobj --coff-directives "$1"' _ {} \;
 
-          grep -n -E 'runtime\.c|args\.c' build/compile_commands.json
+          grep -n -E 'runtime\.c|args\.c' runtime/build/compile_commands.json
 
       - name: Test
         if: github.ref_type != 'tag'
