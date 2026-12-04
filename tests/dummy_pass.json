@@ -4,6 +4,6 @@
   "exit_code": 0,
   "stdout_contains": [],
   "stderr_contains": [],
-  "diagnostics": []
+  "diagnostics": [],
   "timeout_seconds": 10
 }
