@@ -98,6 +98,10 @@ func (p *Parser) parseParams() []ast.NodeParam {
 func (p *Parser) parseFuncCall() ast.NodeFuncCall {
 	utils.Debug("parseFuncCall called")
 	token := p.consume()
+	if token.Value == nil {
+		p.error("Expected identifier after `.`", token)
+		return ast.NodeFuncCall{}
+	}
 	module := ""
 	name := *token.Value
 	if token := p.peek(0); token.Type == types.TokenDot {
