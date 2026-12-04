@@ -154,22 +154,6 @@ jobs:
           Add-Content $env:GITHUB_ENV "CC=$clangBin\clang.exe"
           Add-Content $env:GITHUB_ENV "CXX=$clangBin\clang++.exe"
 
-      - name: Debug runtime compiler and directives
-        shell: msys2 {0}
-        run: |
-          echo "CC=$CC"
-          command -v "$CC"
-          "$CC" --version
-          "$CC" -v
-          echo "Target: $("$CC" -print-target-triple)"
-
-          cat > /tmp/wick-cc-probe.c <<'EOF'
-          int wick_cc_probe(void) { return 0; }
-          EOF
-
-          "$CC" -c /tmp/wick-cc-probe.c -o /tmp/wick-cc-probe.o
-          llvm-readobj --coff-directives /tmp/wick-cc-probe.o
-
       - name: Export LLVM link flags
         shell: bash
         run: |
@@ -184,21 +168,6 @@ jobs:
           args: release --clean --skip=publish --config .goreleaser.windows-amd64.yaml
         env:
           PROJECT_ROOT: ${{ github.workspace }}
-
-      - name: Build the runtime
-        run: |
-          make build-runtime
-
-      - name: Inspect runtime object directives
-        if: github.ref_type != 'tag'
-        shell: msys2 {0}
-        run: |
-          find runtime/build -type f \( -name 'runtime.c.obj' -o -name 'args.c.obj' -o -name 'runtime.c.o' -o -name 'args.c.o' \) -print
-
-          find runtime/build -type f \( -name 'runtime.c.obj' -o -name 'args.c.obj' -o -name 'runtime.c.o' -o -name 'args.c.o' \) \
-            -exec sh -c 'echo "=== $1"; llvm-readobj --coff-directives "$1"' _ {} \;
-
-          grep -n -E 'runtime\.c|args\.c' runtime/build/compile_commands.json
 
       - name: Test
         if: github.ref_type != 'tag'
