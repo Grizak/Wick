@@ -39,6 +39,9 @@ func (p *Parser) isCStyleFor() bool {
 	depth := 0
 	for {
 		token := p.peek(i)
+		if token.Type == "" {
+			return false
+		}
 		switch token.Type {
 		case types.TokenOpenParen:
 			depth++
