@@ -8,6 +8,10 @@ import (
 func (p *Parser) parseVarDecl(isConst bool) *ast.NodeVarDecl {
 	name := p.expect(types.TokenIdent)
 
+	if name.Value == nil {
+		return nil
+	}
+
 	var typeName *string
 	if token := p.peek(0); token.Type == types.TokenColon {
 		p.consume()
