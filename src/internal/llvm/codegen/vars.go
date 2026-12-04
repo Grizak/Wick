@@ -12,17 +12,11 @@ func (g *Generator) generateVarDecl(decl *ast.NodeVarDecl) error {
 		return g.generateNamedFuncDecl(decl)
 	}
 
-	exprType, err := g.typeChecker.InferType(&decl.Expr)
-	if err != nil {
-		return g.error(fmt.Sprintf("cannot infer type: %v", err), decl.Pos)
-	}
+	exprType := g.typeChecker.InferType(&decl.Expr)
 
 	varType := exprType
 	if decl.Type != nil {
-		varType, err = g.typeChecker.ParseTypeString(*decl.Type)
-		if err != nil {
-			return g.error(fmt.Sprintf("invalid type: %v", err), decl.Pos)
-		}
+		varType = g.typeChecker.ParseTypeString(*decl.Type)
 		if !exprType.Equals(varType) && !typesys.TryCoerce(exprType, varType) {
 			return g.error(fmt.Sprintf(
 				"type mismatch for '%s': declared %s but expression is %s",
@@ -72,10 +66,7 @@ func (g *Generator) generateVarAssign(assign *ast.NodeVarAssign) error {
 		return g.error(fmt.Sprintf("cannot reassign const variable: %s", assign.Name), assign.Pos)
 	}
 
-	exprType, err := g.typeChecker.InferType(&assign.Expr)
-	if err != nil {
-		return g.error(fmt.Sprintf("cannot infer type: %v", err), assign.Pos)
-	}
+	exprType := g.typeChecker.InferType(&assign.Expr)
 	if !exprType.Equals(sym.symbolType) && !typesys.TryCoerce(exprType, sym.symbolType) {
 		return g.error(fmt.Sprintf(
 			"type mismatch in assignment to '%s': expected %s but got %s",

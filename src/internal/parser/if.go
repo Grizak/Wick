@@ -5,46 +5,25 @@ import (
 	"github.com/Grizak/Wick/src/internal/types"
 )
 
-func (p *Parser) parseIf(pos types.Position) (*ast.NodeIf, error) {
-	condition, err := p.parseComparison()
-	if err != nil {
-		return nil, err
-	}
+func (p *Parser) parseIf(pos types.Position) *ast.NodeIf {
+	condition := p.parseComparison()
 
-	then, err := p.parseBlock()
-	if err != nil {
-		return nil, err
-	}
+	then := p.parseBlock()
 
 	var elseBlock *ast.NodeBlock
-	if token, err := p.peek(0); err != nil {
-		return nil, err
-	} else if token.Type == types.TokenElse {
-		if _, err := p.consume(); err != nil {
-			return nil, err
-		}
+	if token := p.peek(0); token.Type == types.TokenElse {
+		p.consume()
 		// else if
-		if token, err := p.peek(0); err != nil {
-			return nil, err
-		} else if token.Type == types.TokenIf {
-			ifTok, err := p.consume()
-			if err != nil {
-				return nil, err
-			}
-			elseIf, err := p.parseIf(ifTok.Pos)
-			if err != nil {
-				return nil, err
-			}
+		if token := p.peek(0); token.Type == types.TokenIf {
+			ifTok := p.consume()
+			elseIf := p.parseIf(ifTok.Pos)
 			// wrap the else if in a block
 			elseBlock = &ast.NodeBlock{
 				Statements: []ast.NodeStatement{{If: elseIf}},
 				Pos:        elseIf.Pos,
 			}
 		} else {
-			elseBlock, err = p.parseBlock()
-			if err != nil {
-				return nil, err
-			}
+			elseBlock = p.parseBlock()
 		}
 	}
 
@@ -53,5 +32,5 @@ func (p *Parser) parseIf(pos types.Position) (*ast.NodeIf, error) {
 		Then:      *then,
 		Else:      elseBlock,
 		Pos:       pos,
-	}, nil
+	}
 }

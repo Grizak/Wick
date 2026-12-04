@@ -10,14 +10,8 @@ import (
 
 func (g *Generator) generateCondition(expr ast.NodeExpression) (llvm.Value, error) {
 	if expr.BinExpr != nil {
-		leftType, err := g.typeChecker.InferType(&expr.BinExpr.Left)
-		if err != nil {
-			return llvm.Value{}, g.error(fmt.Sprintf("cannot infer left operand type: %v", err), expr.BinExpr.Pos)
-		}
-		rightType, err := g.typeChecker.InferType(&expr.BinExpr.Right)
-		if err != nil {
-			return llvm.Value{}, g.error(fmt.Sprintf("cannot infer right operand type: %v", err), expr.BinExpr.Pos)
-		}
+		leftType := g.typeChecker.InferType(&expr.BinExpr.Left)
+		rightType := g.typeChecker.InferType(&expr.BinExpr.Right)
 
 		left, err := g.generateExpression(expr.BinExpr.Left)
 		if err != nil {

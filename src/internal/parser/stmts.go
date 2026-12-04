@@ -8,142 +8,88 @@ import (
 	"github.com/Grizak/Wick/src/internal/utils"
 )
 
-func (p *Parser) parseBlock() (*ast.NodeBlock, error) {
-	openBrace, err := p.expect(types.TokenOpenBrace)
-	if err != nil {
-		return nil, err
-	}
-	stmts, err := p.parseStatements(types.TokenCloseBrace)
-	if err != nil {
-		return nil, err
-	}
-	if _, err := p.expect(types.TokenCloseBrace); err != nil {
-		return nil, err
-	}
+func (p *Parser) parseBlock() *ast.NodeBlock {
+	openBrace := p.expect(types.TokenOpenBrace)
+	stmts := p.parseStatements(types.TokenCloseBrace)
+	p.expect(types.TokenCloseBrace)
 	return &ast.NodeBlock{
 		Statements: stmts,
 		Pos:        openBrace.Pos,
-	}, nil
+	}
 }
 
-func (p *Parser) parseStatements(terminator types.TokenType) ([]ast.NodeStatement, error) {
+func (p *Parser) parseStatements(terminator types.TokenType) []ast.NodeStatement {
 	var stmts []ast.NodeStatement
 
 	for {
 		utils.Debug("[parseStatements loop]")
-		tok, _ := p.peek(0)
+		tok := p.peek(0)
 		utils.Debug(fmt.Sprintf("[parseStatements peek=%s]", tok.Type))
 
-		token, err := p.peek(0)
-		if err != nil {
-			return nil, err
-		}
+		token := p.peek(0)
 
 		if token.Type == types.TokenSemicolon || token.Type == types.TokenNewline {
-			if _, err := p.consume(); err != nil {
-				return nil, err
-			}
+			p.consume()
 			continue
 		}
 
 		if token.Type == terminator {
-			return stmts, nil
+			return stmts
 		}
 		if token.Type == types.TokenEOF {
 			if terminator != types.TokenEOF {
-				return nil, p.error("unexpected end of file", token)
+				p.error("unexpected end of file", token)
+				return nil
 			}
-			return stmts, nil
+			return stmts
 		}
 
 		switch token.Type {
 		case types.TokenExit:
-			if _, err := p.consume(); err != nil {
-				return nil, err
-			}
-			exit, err := p.parseExit()
-			if err != nil {
-				return nil, err
-			}
+			p.consume()
+			exit := p.parseExit()
 			stmts = append(stmts, ast.NodeStatement{Exit: exit})
 		case types.TokenLet:
-			if _, err := p.consume(); err != nil {
-				return nil, err
-			}
-			decl, err := p.parseVarDecl(false)
-			if err != nil {
-				return nil, err
-			}
+			p.consume()
+			decl := p.parseVarDecl(false)
 			stmts = append(stmts, ast.NodeStatement{VarDecl: decl})
 		case types.TokenConst:
-			if _, err := p.consume(); err != nil {
-				return nil, err
-			}
-			decl, err := p.parseVarDecl(true)
-			if err != nil {
-				return nil, err
-			}
+			p.consume()
+			decl := p.parseVarDecl(true)
 			stmts = append(stmts, ast.NodeStatement{VarDecl: decl})
 		case types.TokenIdent:
-			ident, err := p.parseIdent(token)
-			if err != nil {
-				return nil, err
+			ident := p.parseIdent(token)
+			if ident == nil {
+				continue
 			}
 			stmts = append(stmts, *ident)
 		case types.TokenOpenBrace:
-			block, err := p.parseBlock()
-			if err != nil {
-				return nil, err
-			}
+			block := p.parseBlock()
 			stmts = append(stmts, ast.NodeStatement{Block: block})
 		case types.TokenIf:
-			ifTok, err := p.consume()
-			if err != nil {
-				return nil, err
-			}
-			ifStmt, err := p.parseIf(ifTok.Pos)
-			if err != nil {
-				return nil, err
-			}
+			ifTok := p.consume()
+			ifStmt := p.parseIf(ifTok.Pos)
 			stmts = append(stmts, ast.NodeStatement{If: ifStmt})
 		case types.TokenFor:
-			forTok, err := p.consume()
-			if err != nil {
-				return nil, err
-			}
-			forStmt, err := p.parseFor(forTok.Pos)
-			if err != nil {
-				return nil, err
-			}
+			forTok := p.consume()
+			forStmt := p.parseFor(forTok.Pos)
 			stmts = append(stmts, ast.NodeStatement{For: forStmt})
 		case types.TokenBreak:
-			brkTok, err := p.consume()
-			if err != nil {
-				return nil, err
-			}
+			brkTok := p.consume()
 			stmts = append(stmts, ast.NodeStatement{Break: &ast.NodeBreak{Pos: brkTok.Pos}})
 
 		case types.TokenContinue:
-			contTok, err := p.consume()
-			if err != nil {
-				return nil, err
-			}
+			contTok := p.consume()
 			stmts = append(stmts, ast.NodeStatement{Continue: &ast.NodeContinue{Pos: contTok.Pos}})
 		case types.TokenFunctionDecl:
-			fnToken, err := p.consume()
-			if err != nil {
-				return nil, err
-			}
-			name, err := p.expect(types.TokenIdent)
-			if err != nil {
-				return nil, err
-			}
-			funcDecl, err := p.parseFuncDecl()
-			if err != nil {
-				return nil, err
-			}
+			fnToken := p.consume()
+			name := p.expect(types.TokenIdent)
+			funcDecl := p.parseFuncDecl()
 			funcDecl.Pos = fnToken.Pos
 			expr := ast.NodeExpression{FuncDecl: funcDecl, Pos: fnToken.Pos}
+			if name.Value == nil {
+				continue
+			}
 			stmts = append(stmts, ast.NodeStatement{VarDecl: &ast.NodeVarDecl{
 				Name:  *name.Value,
 				Type:  nil,
@@ -152,51 +98,32 @@ func (p *Parser) parseStatements(terminator types.TokenType) ([]ast.NodeStatemen
 				Pos:   expr.Pos,
 			}})
 		case types.TokenReturnStmt:
-			returnstmt, err := p.parseReturnStmt()
-			if err != nil {
-				return nil, err
-			}
+			returnstmt := p.parseReturnStmt()
 			stmts = append(stmts, ast.NodeStatement{Return: returnstmt})
 		case types.TokenImport:
-			importstmt, err := p.parseImportStmt()
-			if err != nil {
-				return nil, err
-			}
+			importstmt := p.parseImportStmt()
 			stmts = append(stmts, ast.NodeStatement{Import: importstmt})
 		case types.TokenAt:
-			if _, err := p.consume(); err != nil {
-				return nil, err
-			}
-			token, err := p.peek(0)
-			if err != nil {
-				return nil, err
-			}
+			p.consume()
+			token := p.peek(0)
 			switch token.Type {
 			case types.TokenExtern:
-				if _, err := p.consume(); err != nil {
-					return nil, err
-				}
-				externStmt, err := p.parseExternStmt()
-				if err != nil {
-					return nil, err
-				}
+				p.consume()
+				externStmt := p.parseExternStmt()
 				stmts = append(stmts, ast.NodeStatement{Extern: externStmt})
 			default:
-				return nil, p.error("unexpected token", token)
+				p.error("unexpected token", token)
+				return nil
 			}
 		default:
-			return nil, p.error("unexpected token", token)
+			p.error("unexpected token", token)
+			return nil
 		}
 
-		token, err = p.peek(0)
-		if err != nil {
-			return nil, err
-		}
+		token = p.peek(0)
 		if token.Type != terminator && token.Type != types.TokenEOF &&
 			token.Type != types.TokenSemicolon && token.Type != types.TokenNewline {
-			if err := p.expectSep(); err != nil {
-				return nil, err
-			}
+			p.expectSep()
 		}
 	}
 }

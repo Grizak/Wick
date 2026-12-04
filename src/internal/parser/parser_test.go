@@ -1,6 +1,7 @@
 package parser_test
 
 import (
+	"errors"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -85,5 +86,10 @@ func parseWithError(t *testing.T, filename, source string) (ast.NodeProgram, err
 	t.Helper()
 	input := make(chan types.LexerResult, len([]rune(source))+1)
 	lexer.NewLexer(source, filename).Tokenize(input)
-	return parser.NewParser().Parse(input, filepath.Dir(filename))
+	ast, diags := parser.NewParser().Parse(input, filepath.Dir(filename))
+	var err error
+	for _, diag := range diags {
+		err = errors.Join(err, diag.Err)
+	}
+	return ast, err
 }

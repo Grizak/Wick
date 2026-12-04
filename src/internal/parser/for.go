@@ -5,56 +5,42 @@ import (
 	"github.com/Grizak/Wick/src/internal/types"
 )
 
-func (p *Parser) parseFor(pos types.Position) (*ast.NodeFor, error) {
+func (p *Parser) parseFor(pos types.Position) *ast.NodeFor {
 	// Infinite loop: for {
-	if token, err := p.peek(0); err != nil {
-		return nil, err
-	} else if token.Type == types.TokenOpenBrace {
-		body, err := p.parseBlock()
-		if err != nil {
-			return nil, err
-		}
+	if token := p.peek(0); token.Type == types.TokenOpenBrace {
+		body := p.parseBlock()
 		return &ast.NodeFor{
 			Body: *body,
 			Pos:  pos,
-		}, nil
+		}
 	}
 
 	// Peek ahead to see if this is a C-style for
 	// by checking if the first statement is followed by a semicolon
 	// We need to try parsing an init statement and see if ; follows
-	isCStyle, err := p.isCStyleFor()
-	if err != nil {
-		return nil, err
-	}
+	isCStyle := p.isCStyleFor()
 
 	if isCStyle {
 		return p.parseCStyleFor(pos)
 	}
 
 	// While-style: for <condition> { }
-	condition, err := p.parseComparison()
-	if err != nil {
-		return nil, err
-	}
-	body, err := p.parseBlock()
-	if err != nil {
-		return nil, err
-	}
+	condition := p.parseComparison()
+	body := p.parseBlock()
 	return &ast.NodeFor{
 		Condition: &condition,
 		Body:      *body,
 		Pos:       pos,
-	}, nil
+	}
 }
 
-func (p *Parser) isCStyleFor() (bool, error) {
+func (p *Parser) isCStyleFor() bool {
 	i := 0
 	depth := 0
 	for {
-		token, err := p.peek(i)
-		if err != nil {
-			return false, err
+		token := p.peek(i)
+		if token.Type == "" {
+			return false
 		}
 		switch token.Type {
 		case types.TokenOpenParen:
@@ -63,45 +49,29 @@ func (p *Parser) isCStyleFor() (bool, error) {
 			depth--
 		case types.TokenSemicolon:
 			if depth == 0 {
-				return true, nil
+				return true
 			}
 		case types.TokenOpenBrace, types.TokenEOF:
-			return false, nil
+			return false
 		}
 		i++
 	}
 }
 
-func (p *Parser) parseCStyleFor(pos types.Position) (*ast.NodeFor, error) {
+func (p *Parser) parseCStyleFor(pos types.Position) *ast.NodeFor {
 	// Init statement
-	init, err := p.parseForStatement()
-	if err != nil {
-		return nil, err
-	}
-	if _, err := p.expect(types.TokenSemicolon); err != nil {
-		return nil, err
-	}
+	init := p.parseForStatement()
+	p.expect(types.TokenSemicolon)
 
 	// Condition
-	condition, err := p.parseComparison()
-	if err != nil {
-		return nil, err
-	}
-	if _, err := p.expect(types.TokenSemicolon); err != nil {
-		return nil, err
-	}
+	condition := p.parseComparison()
+	p.expect(types.TokenSemicolon)
 
 	// Post statement
-	post, err := p.parseForStatement()
-	if err != nil {
-		return nil, err
-	}
+	post := p.parseForStatement()
 
 	// Body
-	body, err := p.parseBlock()
-	if err != nil {
-		return nil, err
-	}
+	body := p.parseBlock()
 
 	return &ast.NodeFor{
 		Init:      init,
@@ -109,37 +79,26 @@ func (p *Parser) parseCStyleFor(pos types.Position) (*ast.NodeFor, error) {
 		Post:      post,
 		Body:      *body,
 		Pos:       pos,
-	}, nil
+	}
 }
 
-func (p *Parser) parseForStatement() (*ast.NodeStatement, error) {
-	token, err := p.peek(0)
-	if err != nil {
-		return nil, err
-	}
+func (p *Parser) parseForStatement() *ast.NodeStatement {
+	token := p.peek(0)
 
 	switch token.Type {
 	case types.TokenLet:
-		if _, err := p.consume(); err != nil {
-			return nil, err
-		}
-		decl, err := p.parseVarDecl(false)
-		if err != nil {
-			return nil, err
-		}
-		return &ast.NodeStatement{VarDecl: decl}, nil
+		p.consume()
+		decl := p.parseVarDecl(false)
+		return &ast.NodeStatement{VarDecl: decl}
 	case types.TokenIdent:
-		if token, err := p.peek(1); err != nil {
-			return nil, err
-		} else if token.Type == types.TokenEquals {
-			assign, err := p.parseVarAssign()
-			if err != nil {
-				return nil, err
-			}
-			return &ast.NodeStatement{VarAssign: assign}, nil
+		if token := p.peek(1); token.Type == types.TokenEquals {
+			assign := p.parseVarAssign()
+			return &ast.NodeStatement{VarAssign: assign}
 		}
-		return nil, p.error("expected `=` after identifier", token)
+		p.error("expected `=` after identifier", token)
+		return nil
 	default:
-		return nil, p.error("expected variable declaration or assignment", token)
+		p.error("expected variable declaration or assignment", token)
+		return nil
 	}
 }

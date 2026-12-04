@@ -19,8 +19,8 @@ env:
   SCCACHE_S3_USE_SSL: "off"
   AWS_ACCESS_KEY_ID: ${{ secrets.GARAGE_ACCESS_KEY }}
   AWS_SECRET_ACCESS_KEY: ${{ secrets.GARAGE_SECRET_KEY }}
-  CMAKE_C_COMPILER_LAUNCHER: sccache
-  CMAKE_CXX_COMPILER_LAUNCHER: sccache
+  # CMAKE_C_COMPILER_LAUNCHER: sccache
+  # CMAKE_CXX_COMPILER_LAUNCHER: sccache
 
 concurrency:
   group: build-runtime
@@ -54,11 +54,14 @@ jobs:
           lfs: false
 
       - name: Join tailnet
+        if: env.TS_CLIENT_SECRET != ''
         uses: tailscale/github-action@v3
         with:
           oauth-client-id: ${{ secrets.TS_CLIENT_ID }}
           oauth-secret: ${{ secrets.TS_CLIENT_SECRET }}
           tags: tag:ci
+        env:
+          TS_CLIENT_SECRET: ${{ secrets.TS_CLIENT_SECRET }}
 
       - name: Install sccache
         uses: taiki-e/install-action@v2
@@ -78,13 +81,33 @@ jobs:
         if: startsWith(matrix.os, 'macos')
         run: brew install cmake ninja
 
-      - name: Set up MSVC (Windows)
+      - name: Set up MSYS2 CLANG64 (Windows)
         if: startsWith(matrix.os, 'windows')
-        uses: ilammy/msvc-dev-cmd@v1
+        uses: msys2/setup-msys2@v2
         with:
-          arch: ${{ matrix.msvc_arch }}
+          msystem: CLANG64
+          update: true
+          install: >-
+            mingw-w64-clang-x86_64-clang
+            mingw-w64-clang-x86_64-cmake
+            mingw-w64-clang-x86_64-ninja
+            mingw-w64-clang-x86_64-lld
 
-      - name: Build and install runtime
+      - name: Build and install runtime (Windows)
+        if: startsWith(matrix.os, 'windows')
+        shell: msys2 {0}
+        run: |
+          PREFIX="$PWD/install/${{ matrix.platform }}"
+          cmake -S runtime -B runtime/build -G Ninja \
+            -DCMAKE_C_COMPILER=clang \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_INSTALL_PREFIX="$PREFIX" \
+            -DCMAKE_EXPORT_COMPILE_COMMANDS=ON
+          cmake --build runtime/build --verbose
+          cmake --install runtime/build
+
+      - name: Build and install runtime (non-Windows)
+        if: "!startsWith(matrix.os, 'windows')"
         shell: bash
         run: |
           PREFIX="$PWD/install/${{ matrix.platform }}"

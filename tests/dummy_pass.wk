@@ -1,0 +1,3 @@
+fn main() {
+  wick_println("hello");
+}
