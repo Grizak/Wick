@@ -17,6 +17,9 @@ func (tc *TypeChecker) CheckExtern(extern *ast.NodeExtern) {
 			return
 		}
 		t := tc.ParseTypeString(*p.Type)
+		if t == nil {
+			return
+		}
 		paramTypes = append(paramTypes, t)
 	}
 
@@ -25,6 +28,9 @@ func (tc *TypeChecker) CheckExtern(extern *ast.NodeExtern) {
 		return
 	}
 	retType := tc.ParseTypeString(*extern.ReturnType)
+	if retType == nil {
+		return
+	}
 
 	tc.env.Define(extern.Name, &FunctionType{
 		ParamTypes: paramTypes,
