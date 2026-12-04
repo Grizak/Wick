@@ -313,6 +313,9 @@ func (tc *TypeChecker) InferType(expr *ast.NodeExpression) types.Type {
 	if expr.BinExpr != nil {
 		leftType := tc.InferType(&expr.BinExpr.Left)
 		rightType := tc.InferType(&expr.BinExpr.Right)
+		if leftType == nil || rightType == nil {
+			return nil
+		}
 		return tc.CheckBinaryOp(expr.BinExpr, leftType, rightType)
 	}
 	tc.error("unknown expression type", &expr.Pos)
@@ -440,6 +443,9 @@ func (tc *TypeChecker) CheckFunctionCall(call *ast.NodeFuncCall) types.Type {
 	// Check each argument type
 	for i, arg := range call.Args {
 		argType := tc.CheckExpression(arg)
+		if argType == nil {
+			return nil
+		}
 
 		// Allow coercion if argument type doesn't match exactly
 		if !argType.Equals(fn.ParamTypes[i]) && !TryCoerce(argType, fn.ParamTypes[i]) {
