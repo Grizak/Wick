@@ -133,6 +133,9 @@ func (p *Parser) parseFactor() ast.NodeExpression {
 			p.consume()
 			member := p.expect(types.TokenIdent)
 			module = name
+			if member.Value == nil {
+				return ast.NodeExpression{}
+			}
 			name = *member.Value
 		}
 		// Check if this is a function call
