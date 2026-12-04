@@ -151,6 +151,7 @@ func (tc *TypeChecker) CheckVarAssign(assign *ast.NodeVarAssign) {
 	varType, exists := tc.env.Lookup(assign.Name)
 	if !exists {
 		tc.error(fmt.Sprintf("undeclared variable: %s", assign.Name), &assign.Pos)
+		return
 	}
 	if !exprType.Equals(varType) {
 		tc.error(fmt.Sprintf("type mismatch in assignment to variable '%s': expected %s but got %s", assign.Name, varType.Name(), exprType.Name()), &assign.Pos)
