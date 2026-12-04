@@ -376,6 +376,9 @@ func (tc *TypeChecker) ParseTypeString(typeStr string) types.Type {
 
 		innerTypeStr := typeStr[endIdx+1:]
 		innerType := tc.ParseTypeString(innerTypeStr)
+		if innerType == nil {
+			return nil
+		}
 		return &ArrayType{ElementType: innerType, Length: length}
 	}
 
