@@ -19,8 +19,8 @@ env:
   SCCACHE_S3_USE_SSL: "off"
   AWS_ACCESS_KEY_ID: ${{ secrets.GARAGE_ACCESS_KEY }}
   AWS_SECRET_ACCESS_KEY: ${{ secrets.GARAGE_SECRET_KEY }}
-  CMAKE_C_COMPILER_LAUNCHER: sccache
-  CMAKE_CXX_COMPILER_LAUNCHER: sccache
+  # CMAKE_C_COMPILER_LAUNCHER: sccache
+  # CMAKE_CXX_COMPILER_LAUNCHER: sccache
 
 concurrency:
   group: build-runtime
