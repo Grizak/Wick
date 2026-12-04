@@ -154,6 +154,22 @@ jobs:
           Add-Content $env:GITHUB_ENV "CC=$clangBin\clang.exe"
           Add-Content $env:GITHUB_ENV "CXX=$clangBin\clang++.exe"
 
+      - name: Debug runtime compiler and directives
+        shell: msys2 {0}
+        run: |
+          echo "CC=$CC"
+          command -v "$CC"
+          "$CC" --version
+          "$CC" -v
+          echo "Target: $("$CC" -print-target-triple)"
+
+          cat > /tmp/wick-cc-probe.c <<'EOF'
+          int wick_cc_probe(void) { return 0; }
+          EOF
+
+          "$CC" -c /tmp/wick-cc-probe.c -o /tmp/wick-cc-probe.o
+          llvm-readobj --coff-directives /tmp/wick-cc-probe.o
+
       - name: Export LLVM link flags
         shell: bash
         run: |
