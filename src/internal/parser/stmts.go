@@ -87,6 +87,9 @@ func (p *Parser) parseStatements(terminator types.TokenType) []ast.NodeStatement
 			funcDecl := p.parseFuncDecl()
 			funcDecl.Pos = fnToken.Pos
 			expr := ast.NodeExpression{FuncDecl: funcDecl, Pos: fnToken.Pos}
+			if name.Value == nil {
+				continue
+			}
 			stmts = append(stmts, ast.NodeStatement{VarDecl: &ast.NodeVarDecl{
 				Name:  *name.Value,
 				Type:  nil,
