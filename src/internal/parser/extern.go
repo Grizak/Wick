@@ -12,6 +12,7 @@ func (p *Parser) parseExternStmt() *ast.NodeExtern {
 	token := p.expect(types.TokenStringLit)
 	if *token.Value != "c" {
 		p.error("only 'c' is supported for extern statements", token)
+		return nil
 	}
 
 	token = p.peek(0)
@@ -20,6 +21,9 @@ func (p *Parser) parseExternStmt() *ast.NodeExtern {
 		p.expect(types.TokenLibs)
 		p.expect(types.TokenEquals)
 		token = p.expect(types.TokenStringLit)
+		if token.Value == nil {
+			return nil
+		}
 		p.AddLibs(*token.Value)
 	}
 
