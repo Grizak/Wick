@@ -45,6 +45,11 @@ func (p *Parser) parseReturnStmt() *ast.NodeReturn {
 func (p *Parser) parseParam() *ast.NodeParam {
 	name := p.expect(types.TokenIdent)
 
+	if name.Value == nil {
+		p.error("Expected ident or `)`", name)
+		return nil
+	}
+
 	var typeName *string
 	if token := p.peek(0); token.Type == types.TokenColon {
 		p.consume()
