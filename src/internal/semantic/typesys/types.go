@@ -145,6 +145,9 @@ func (tc *TypeChecker) CheckVarDecl(decl *ast.NodeVarDecl) {
 
 func (tc *TypeChecker) CheckVarAssign(assign *ast.NodeVarAssign) {
 	exprType := tc.CheckExpression(assign.Expr)
+	if exprType.Name() == "" {
+		return
+	}
 	varType, exists := tc.env.Lookup(assign.Name)
 	if !exists {
 		tc.error(fmt.Sprintf("undeclared variable: %s", assign.Name), &assign.Pos)
