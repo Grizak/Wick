@@ -5,4 +5,5 @@
   "stdout_contains": [],
   "stderr_contains": [],
   "diagnostics": []
+  "timeout_seconds": 10
 }
