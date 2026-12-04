@@ -480,6 +480,9 @@ func (tc *TypeChecker) ExitScope() {
 func (tc *TypeChecker) CheckIf(node *ast.NodeIf) {
 	// Check condition is a bool expression
 	condType := tc.CheckExpression(node.Condition)
+	if condType == nil {
+		return
+	}
 	if !isBool(condType) {
 		tc.error(fmt.Sprintf("if condition must be a bool, got %s", condType.Name()), &node.Pos)
 		return
@@ -511,6 +514,9 @@ func (tc *TypeChecker) CheckFor(node *ast.NodeFor) {
 	if node.Condition != nil {
 		condType := tc.CheckExpression(*node.Condition)
 		if !isBool(condType) {
+			if condType == nil {
+				return
+			}
 			tc.error(fmt.Sprintf("for condition must be a bool, got %s", condType.Name()), &node.Pos)
 			return
 		}
