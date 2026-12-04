@@ -59,6 +59,9 @@ func (p *Parser) parseStatements(terminator types.TokenType) []ast.NodeStatement
 			stmts = append(stmts, ast.NodeStatement{VarDecl: decl})
 		case types.TokenIdent:
 			ident := p.parseIdent(token)
+			if ident == nil {
+				continue
+			}
 			stmts = append(stmts, *ident)
 		case types.TokenOpenBrace:
 			block := p.parseBlock()
