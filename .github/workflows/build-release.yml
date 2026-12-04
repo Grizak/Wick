@@ -188,6 +188,18 @@ jobs:
         if: github.ref_type != 'tag'
         run: |
           make test-e2e
+
+      - name: Inspect runtime object directives
+        if: github.ref_type != 'tag'
+        shell: msys2 {0}
+        run: |
+          find build -type f \( -name 'runtime.c.obj' -o -name 'args.c.obj' -o -name 'runtime.c.o' -o -name 'args.c.o' \) -print
+
+          find build -type f \( -name 'runtime.c.obj' -o -name 'args.c.obj' -o -name 'runtime.c.o' -o -name 'args.c.o' \) \
+            -exec sh -c 'echo "=== $1"; llvm-readobj --coff-directives "$1"' _ {} \;
+
+          grep -n -E 'runtime\.c|args\.c' build/compile_commands.json
+
       - name: Check git status
         if: github.ref_type != 'tag'
         run: |
