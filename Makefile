@@ -65,7 +65,7 @@ check:
 	goreleaser check $(GORELEASER_FLAGS)
 
 clean:
-	rm -rf $(ROOT)/dist $(ROOT)/build $(ROOT)/runtime/build
+	rm -rf "$(ROOT)/dist" "$(ROOT)/build" "$(ROOT)/runtime/build"
 
 package:
 	goreleaser release --skip=publish --clean $(GORELEASER_FLAGS)
