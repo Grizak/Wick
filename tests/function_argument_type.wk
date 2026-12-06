@@ -1,0 +1,8 @@
+fn double(value: i32): i32 {
+	return value * 2
+}
+
+fn main(): i32 {
+	let value = double("text")
+	return 0
+}

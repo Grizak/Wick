@@ -1,0 +1,4 @@
+fn main(): i32 {
+	let value = missing(1)
+	return 0
+}

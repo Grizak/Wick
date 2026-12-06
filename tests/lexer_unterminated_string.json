@@ -1,0 +1,5 @@
+{
+  "cmd": "build",
+  "exit_code": 1,
+  "stdout_contains": ["unterminated string literal"]
+}

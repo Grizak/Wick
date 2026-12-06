@@ -1,0 +1,11 @@
+fn square(value: i64): i64 {
+	return value * value
+}
+
+fn main(): i32 {
+	let result = square(3)
+	if result == 9 {
+		return 0
+	}
+	return 1
+}

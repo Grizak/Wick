@@ -1,0 +1,10 @@
+fn main(): i32 {
+	let value = 12
+	if value < 10 {
+		return 1
+	} else if value < 15 {
+		return 0
+	} else {
+		return 2
+	}
+}

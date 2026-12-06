@@ -1,0 +1,7 @@
+fn main(): i32 {
+	let result: i64 = 2 + 3 * 4 - 8 / 2
+	if result == 10 {
+		return 0
+	}
+	return 1
+}

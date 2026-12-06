@@ -1,0 +1,10 @@
+fn main(): i32 {
+	let small: i32 = 7
+	let whole: i64 = small
+	let decimal: f64 = 2.5
+	let flag: bool = true
+	let text: string = "wick"
+	small = 8
+	whole = whole + small
+	return 0
+}
