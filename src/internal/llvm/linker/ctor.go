@@ -3,22 +3,52 @@ package linker
 import (
 	"os"
 	"path/filepath"
-	"tinygo.org/x/go-llvm"
+	"sync"
+
 	"github.com/Grizak/Wick/src/internal/llvm/assembler"
+	"tinygo.org/x/go-llvm"
 )
 
-func buildCtorStub(targetTriple string, targetMachine llvm.TargetMachine, libcDir string) (string, error) {
+var (
+	ctorMu    sync.Mutex
+	ctorCache = make(map[string]string)
+)
+
+func buildCtorStub(
+	targetTriple string,
+	targetMachine llvm.TargetMachine,
+	libcDir string,
+) (string, error) {
+	ctorMu.Lock()
+	defer ctorMu.Unlock()
+
+	if path, ok := ctorCache[libcDir]; ok {
+		return path, nil
+	}
+
+	path, err := buildCtorStubOnce(targetTriple, targetMachine, libcDir)
+	if err != nil {
+		return "", err
+	}
+
+	ctorCache[libcDir] = path
+	return path, nil
+}
+
+func buildCtorStubOnce(targetTriple string, targetMachine llvm.TargetMachine, libcDir string) (string, error) {
 	outBase := filepath.Join(libcDir, "ctor")
 	outObj := outBase + ".o"
 	if _, err := os.Stat(outObj); err == nil {
 		return outObj, nil
+	} else if !os.IsNotExist(err) {
+		return "", err
 	}
 
 	ctx := llvm.NewContext()
 	defer ctx.Dispose()
 
 	mod := ctx.NewModule("ctor_stub")
-	// don't Dispose mod here — Assemble() needs it, it takes *llvm.Module
+	defer mod.Dispose()
 	mod.SetTarget(targetTriple)
 
 	// TargetMachine.CreateTargetData(), not .TargetData
@@ -48,7 +78,6 @@ func buildCtorStub(targetTriple string, targetMachine llvm.TargetMachine, libcDi
 	dtor.SetGlobalConstant(false)
 
 	_, err := assembler.Assemble(&mod, outBase, false, targetMachine)
-	mod.Dispose()
 	if err != nil {
 		return "", err
 	}
