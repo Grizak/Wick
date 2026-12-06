@@ -44,9 +44,7 @@ func CacheRoot() (string, error) {
 // ~/.cache/wick/3f2a9c1d0b7e4a55/tools. On first use in a process it extracts
 // the embedded files if they aren't already present.
 func CacheDir() (string, error) {
-	if err := Init(); err != nil {
-		return "", err
-	}
+	Init()
 	cacheWg.Wait()
 	return cacheDir, cacheErr
 }
@@ -192,7 +190,7 @@ func StdlibPath() (string, error) {
 //	    └── fmt.wk
 //
 // 29 directories, 43 files
-func Init() error {
+func Init() {
 	cacheOnce.Do(func() {
 		cacheWg.Add(1)
 		go func() {
@@ -200,7 +198,6 @@ func Init() error {
 			cacheDir, cacheErr = initCache()
 		}()
 	})
-	return cacheErr
 }
 
 func initCache() (string, error) {
