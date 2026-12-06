@@ -1,6 +1,7 @@
 .PHONY: release snapshot build clean check package dev test-go assets build-runtime setup test test-e2e
 
 ROOT := $(CURDIR)
+export ROOT
 GOOS_HOST := $(shell go env GOOS)
 GOARCH_HOST := $(shell go env GOARCH)
 DEV_OUT ?= ./dist/wick$(if $(filter windows,$(GOOS_HOST)),.exe,)
@@ -65,7 +66,8 @@ check:
 	goreleaser check $(GORELEASER_FLAGS)
 
 clean:
-	rm -rf "$(ROOT)/dist" "$(ROOT)/build" "$(ROOT)/runtime/build"
+	@test -n "$(ROOT)" || { echo "ROOT is not set"; exit 1; }
+	rm -rf "$$ROOT/dist" "$$ROOT/build" "$$ROOT/runtime/build"
 
 package:
 	goreleaser release --skip=publish --clean $(GORELEASER_FLAGS)
