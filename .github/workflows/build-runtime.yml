@@ -37,9 +37,9 @@ jobs:
           - os: ubuntu-24.04-arm
             platform: linux-arm64
           - os: macos-15
-            platform: macos-arm64
+            platform: darwin-arm64
           - os: macos-15-intel
-            platform: macos-amd64
+            platform: darwin-amd64
           - os: windows-latest
             platform: windows-amd64
             msvc_arch: x64
