@@ -66,7 +66,7 @@ check:
 	goreleaser check $(GORELEASER_FLAGS)
 
 clean:
-	@test -n "$(ROOT)" || { echo "ROOT is not set"; exit 1; }
+	@test -n "$$ROOT" || { echo "ROOT is not set"; exit 1; }
 	rm -rf "$$ROOT/dist" "$$ROOT/build" "$$ROOT/runtime/build"
 
 package:
