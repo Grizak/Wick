@@ -7,6 +7,7 @@ set(CMAKE_C_STANDARD_REQUIRED ON)
 set(WICK_RUNTIME_SOURCES 
     src/runtime.c
     src/args/args.c
+    src/fltused.c
 )
 
 set(WICK_RUNTIME_HEADERS
