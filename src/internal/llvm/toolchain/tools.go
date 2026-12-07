@@ -506,6 +506,9 @@ func evictCache(root, currentGeneration string) error {
 			return err
 		}
 		info, err := entry.Info()
+		if os.IsNotExist(err) {
+			continue
+		}
 		if err != nil {
 			return err
 		}
