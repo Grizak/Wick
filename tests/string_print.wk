@@ -1,0 +1,4 @@
+fn main(): i32 {
+	wick_println("wick e2e")
+	return 0
+}

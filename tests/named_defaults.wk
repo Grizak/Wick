@@ -1,0 +1,14 @@
+fn add(a: i64, b: i64 = 4): i64 {
+	return a + b
+}
+
+fn main(): i32 {
+	let first = add(2)
+	let second = add(2, 3)
+	if first == 6 {
+		if second == 5 {
+			return 0
+		}
+	}
+	return 1
+}

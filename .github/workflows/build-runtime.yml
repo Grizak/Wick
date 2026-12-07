@@ -37,15 +37,21 @@ jobs:
           - os: ubuntu-24.04-arm
             platform: linux-arm64
           - os: macos-15
-            platform: macos-arm64
+            platform: darwin-arm64
           - os: macos-15-intel
-            platform: macos-amd64
+            platform: darwin-amd64
           - os: windows-latest
             platform: windows-amd64
-            msvc_arch: x64
+            msys2_env: CLANG64
+            msys2_prefix: clang-x86_64
+            target: x86_64-w64-windows-gnu
+            coff_machine: "0x8664"
           - os: windows-11-arm
             platform: windows-arm64
-            msvc_arch: arm64
+            msys2_env: CLANGARM64
+            msys2_prefix: clang-aarch64
+            target: aarch64-w64-windows-gnu
+            coff_machine: "0xAA64"
 
     runs-on: ${{ matrix.os }}
     steps:
@@ -81,17 +87,18 @@ jobs:
         if: startsWith(matrix.os, 'macos')
         run: brew install cmake ninja
 
-      - name: Set up MSYS2 CLANG64 (Windows)
+      - name: Set up MSYS2 (Windows)
         if: startsWith(matrix.os, 'windows')
         uses: msys2/setup-msys2@v2
         with:
-          msystem: CLANG64
+          msystem: ${{ matrix.msys2_env }}
           update: true
           install: >-
-            mingw-w64-clang-x86_64-clang
-            mingw-w64-clang-x86_64-cmake
-            mingw-w64-clang-x86_64-ninja
-            mingw-w64-clang-x86_64-lld
+            mingw-w64-${{ matrix.msys2_prefix }}-clang
+            mingw-w64-${{ matrix.msys2_prefix }}-cmake
+            mingw-w64-${{ matrix.msys2_prefix }}-ninja
+            mingw-w64-${{ matrix.msys2_prefix }}-lld
+            mingw-w64-${{ matrix.msys2_prefix }}-llvm
 
       - name: Build and install runtime (Windows)
         if: startsWith(matrix.os, 'windows')
@@ -100,6 +107,7 @@ jobs:
           PREFIX="$PWD/install/${{ matrix.platform }}"
           cmake -S runtime -B runtime/build -G Ninja \
             -DCMAKE_C_COMPILER=clang \
+            -DCMAKE_C_COMPILER_TARGET=${{ matrix.target }} \
             -DCMAKE_BUILD_TYPE=Release \
             -DCMAKE_INSTALL_PREFIX="$PREFIX" \
             -DCMAKE_EXPORT_COMPILE_COMMANDS=ON
@@ -116,6 +124,42 @@ jobs:
             -DCMAKE_INSTALL_PREFIX="$PREFIX"
           cmake --build runtime/build
           cmake --install runtime/build
+
+      - name: Verify COFF machine type (Windows)
+        if: startsWith(matrix.os, 'windows')
+        shell: msys2 {0}
+        run: |
+          set -euo pipefail
+          expected="${{ matrix.coff_machine }}"
+          mapfile -d '' libs < <(find "install/${{ matrix.platform }}" \
+            \( -name '*.a' -o -name '*.lib' \) -print0)
+          if [ "${#libs[@]}" -eq 0 ]; then
+            echo "::error::no static archives found under install/${{ matrix.platform }}"
+            exit 1
+          fi
+          bad=0
+          members=0
+          for lib in "${libs[@]}"; do
+            abs="$(realpath "$lib")"
+            x="$(mktemp -d)"
+            (cd "$x" && llvm-ar x "$abs")
+            for obj in "$x"/*; do
+              [ -f "$obj" ] || continue
+              members=$((members + 1))
+              machine="$(llvm-readobj --file-headers "$obj" | grep -m1 'Machine:' | grep -oiE '0x[0-9a-f]+')"
+              if [ "${machine,,}" != "${expected,,}" ]; then
+                echo "::error::$lib: $(basename "$obj") has machine $machine, expected $expected"
+                bad=1
+              fi
+            done
+            rm -rf "$x"
+          done
+          if [ "$members" -eq 0 ]; then
+            echo "::error::archives contained no members"
+            exit 1
+          fi
+          echo "Checked $members members; all match $expected"
+          exit "$bad"
 
       - uses: actions/upload-artifact@v6
         with:

@@ -66,6 +66,11 @@ jobs:
           args: release --clean --skip=publish --config .goreleaser.${{ matrix.platform }}.yaml
         env:
           PROJECT_ROOT: ${{ github.workspace }}
+      - name: Exclude other component tags
+        if: github.ref_type != 'tag'
+        shell: bash
+        run: |
+          git tag --list 'code-v*' | xargs -r git tag -d
       - name: Test
         if: github.ref_type != 'tag'
         run: |
@@ -175,6 +180,14 @@ jobs:
         env:
           PROJECT_ROOT: ${{ github.workspace }}
 
+      - name: Exclude other component tags
+        if: github.ref_type != 'tag'
+        shell: pwsh
+        run: |
+          git tag --list 'code-v*' | ForEach-Object {
+            git tag -d $_
+          }
+
       - name: Test
         if: github.ref_type != 'tag'
         run: |
@@ -269,6 +282,14 @@ jobs:
           args: release --clean --skip=publish --config .goreleaser.windows-arm64.yaml
         env:
           PROJECT_ROOT: ${{ github.workspace }}
+
+      - name: Exclude other component tags
+        if: github.ref_type != 'tag'
+        shell: pwsh
+        run: |
+          git tag --list 'code-v*' | ForEach-Object {
+            git tag -d $_
+          }
       - name: Test
         if: github.ref_type != 'tag'
         run: |
@@ -348,6 +369,11 @@ jobs:
           args: release --clean --skip=publish --config .goreleaser.darwin.yaml
         env:
           PROJECT_ROOT: ${{ github.workspace }}
+      - name: Exclude other component tags
+        if: github.ref_type != 'tag'
+        shell: bash
+        run: |
+          git tag --list 'code-v*' | xargs -r git tag -d
       - name: Test
         if: github.ref_type != 'tag'
         run: |

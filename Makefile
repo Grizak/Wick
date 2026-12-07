@@ -1,6 +1,7 @@
 .PHONY: release snapshot build clean check package dev test-go assets build-runtime setup test test-e2e
 
 ROOT := $(CURDIR)
+export ROOT
 GOOS_HOST := $(shell go env GOOS)
 GOARCH_HOST := $(shell go env GOARCH)
 DEV_OUT ?= ./dist/wick$(if $(filter windows,$(GOOS_HOST)),.exe,)
@@ -65,7 +66,8 @@ check:
 	goreleaser check $(GORELEASER_FLAGS)
 
 clean:
-	rm -rf dist build runtime/build
+	@test -n "$$ROOT" || { echo "ROOT is not set"; exit 1; }
+	rm -rf "$$ROOT/dist" "$$ROOT/build" "$$ROOT/runtime/build"
 
 package:
 	goreleaser release --skip=publish --clean $(GORELEASER_FLAGS)
@@ -77,7 +79,7 @@ assets:
 	@mkdir -p $(dir $(DEV_OUT))
 	go run ./scripts/prepare-assets.go
 
-RUNTIME_BUILD := runtime/build
+RUNTIME_BUILD := $(ROOT)/runtime/build
 RUNTIME_BUILD_FILE := $(RUNTIME_BUILD)/build.ninja
 
 $(RUNTIME_BUILD_FILE): runtime/CMakeLists.txt
@@ -96,7 +98,8 @@ build-runtime: $(RUNTIME_BUILD_FILE)
 E2E_BINARY ?= $(DEV_OUT)
 
 test-e2e: dev
-	go run ./scripts/test/e2e.go --binary $(E2E_BINARY) --testDir tests/
+	go build -o $(ROOT)/dist/test/e2e ./scripts/test/e2e.go
+	./dist/test/e2e --binary $(E2E_BINARY) --testDir tests/
 
 test: test-go test-e2e
 	@echo Success!

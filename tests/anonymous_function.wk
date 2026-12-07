@@ -1,0 +1,13 @@
+fn main(): i32 {
+	let choose = fn(a: i64 = 5): i64 {
+		return a * 2
+	}
+	let defaulted = choose()
+	let explicit = choose(3)
+	if defaulted == 10 {
+		if explicit == 6 {
+			return 0
+		}
+	}
+	return 1
+}

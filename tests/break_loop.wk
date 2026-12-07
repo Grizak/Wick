@@ -1,0 +1,13 @@
+fn main(): i32 {
+	let i = 0
+	for {
+		i = i + 1
+		if i == 3 {
+			break
+		}
+	}
+	if i == 3 {
+		return 0
+	}
+	return 1
+}

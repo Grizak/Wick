@@ -9,7 +9,10 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
+	"sort"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -35,6 +38,17 @@ type Spec struct {
 	TimeoutSeconds int `json:"timeout_seconds,omitempty"` // default 5
 }
 
+type Result struct {
+	Name   string
+	Passed bool
+	Output string
+}
+
+type Problem struct {
+	Name string
+	Msg  string
+}
+
 func loadSpec(filename string) (Spec, error) {
 	var spec Spec
 	file, err := os.ReadFile(filename)
@@ -50,6 +64,8 @@ func loadSpec(filename string) (Spec, error) {
 var diagRe = regexp.MustCompile(`(?m)^.*:(\d+):(\d+): (warning|error): (.*)$`)
 
 func main() {
+	workers := runtime.NumCPU()
+
 	binary := flag.String("binary", "", "path to wick binary")
 	testDir := flag.String("testDir", "tests/", "path to the tests")
 	flag.Parse()
@@ -65,91 +81,102 @@ func main() {
 		os.Exit(2)
 	}
 
-	failed := false
+	var tests []os.DirEntry
 	for _, e := range entries {
-		if e.IsDir() || !strings.HasSuffix(e.Name(), ".wk") {
-			continue
+		if !e.IsDir() && strings.HasSuffix(e.Name(), ".wk") {
+			tests = append(tests, e)
 		}
-		base := strings.TrimSuffix(e.Name(), ".wk")
-		wkFile := filepath.Join(*testDir, base+".wk")
-		jsonFile := filepath.Join(*testDir, base+".json")
+	}
+	total := len(tests)
 
-		spec, err := loadSpec(jsonFile)
-		if err != nil {
-			fmt.Printf("FAIL %s: failed to load spec %s: %v\n", base, jsonFile, err)
-			failed = true
-			continue
+	// Collector: the only goroutine that touches failures.
+	problems := make(chan Problem)
+	failures := make(map[string][]string)
+	collected := make(chan struct{})
+	go func() {
+		defer close(collected)
+		for p := range problems {
+			failures[p.Name] = append(failures[p.Name], p.Msg)
 		}
+	}()
 
-		// Run: <binary> <cmd> <args...> <file> -o /tmp/wick-test/<base>
-		outDir := filepath.Join(os.TempDir(), "wick-test", base)
-		_ = os.MkdirAll(outDir, 0o755)
-		outFile := filepath.Join(outDir, "out")
+	var wg sync.WaitGroup
+	sem := make(chan struct{}, workers) // limit concurrency to number of CPUs
+	for _, e := range tests {
+		wg.Add(1)
+		go func(e os.DirEntry) {
+			defer wg.Done()
+			sem <- struct{}{}
+			defer func() { <-sem }()
 
-		args := append([]string{spec.Cmd}, spec.Args...)
-		args = append(args, wkFile, "-do", outFile)
+			base := strings.TrimSuffix(e.Name(), ".wk")
+			wkFile := filepath.Join(*testDir, base+".wk")
+			jsonFile := filepath.Join(*testDir, base+".json")
 
-		timeout := spec.TimeoutSeconds
-		if timeout == 0 {
-			timeout = 5
-		}
-		ctx, cancel := context.WithTimeout(context.Background(), time.Duration(timeout)*time.Second)
-
-		cmd := exec.CommandContext(ctx, *binary, args...)
-		cmd.Stdin = strings.NewReader(spec.Stdin)
-		out, runErr := cmd.CombinedOutput()
-
-		if ctx.Err() == context.DeadlineExceeded {
-			cancel()
-			fmt.Printf("FAIL %s: timed out after %ds\n", base, timeout)
-			failed = true
-			continue
-		}
-		cancel()
-
-		if cmd.ProcessState == nil {
-			fmt.Printf("FAIL %s: process did not start: %v\ncommand: %q %q\n", base, runErr, *binary, args)
-			failed = true
-			continue
-		}
-
-		exitCode := cmd.ProcessState.ExitCode()
-		if runErr != nil && exitCode == 0 {
-			fmt.Printf("FAIL %s: command error: %v\noutput:\n%s\n", base, runErr, out)
-			failed = true
-			continue
-		}
-
-		// Check exit code
-		if exitCode != spec.ExitCode {
-			fmt.Printf("FAIL %s: expected exit_code %d, got %d\noutput:\n%s\n", base, spec.ExitCode, exitCode, string(out))
-			failed = true
-			continue
-		}
-
-		// Check stdout / stderr contains
-		output := string(out)
-		pass := true
-		for _, s := range spec.StdoutContains {
-			if !strings.Contains(output, s) {
-				fmt.Printf("FAIL %s: stdout missing %q\noutput:\n%s\n", base, s, output)
-				pass = false
+			spec, err := loadSpec(jsonFile)
+			if err != nil {
+				problems <- Problem{base, fmt.Sprintf("failed to load spec %s: %v\n", jsonFile, err)}
+				return
 			}
-		}
-		for _, s := range spec.StderrContains {
-			if !strings.Contains(output, s) {
-				fmt.Printf("FAIL %s: stderr missing %q\noutput:\n%s\n", base, s, output)
-				pass = false
-			}
-		}
 
-		// Check structured diagnostics via regex
-		if len(spec.Diagnostics) > 0 {
-			matches := diagRe.FindAllStringSubmatch(output, -1)
-			if len(matches) != len(spec.Diagnostics) {
-				fmt.Printf("FAIL %s: expected %d diagnostics, got %d\noutput:\n%s\n", base, len(spec.Diagnostics), len(matches), output)
-				pass = false
-			} else {
+			// Run: <binary> <cmd> <args...> <file> -o /tmp/wick-test/<base>/out
+			outDir := filepath.Join(os.TempDir(), "wick-test", base)
+			_ = os.MkdirAll(outDir, 0o755)
+			outFile := filepath.Join(outDir, "out")
+
+			args := append([]string{spec.Cmd}, spec.Args...)
+			args = append(args, wkFile, "-o", outFile)
+
+			timeout := spec.TimeoutSeconds
+			if timeout == 0 {
+				timeout = 5
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), time.Duration(timeout)*time.Second)
+			defer cancel()
+
+			cmd := exec.CommandContext(ctx, *binary, args...)
+			cmd.Stdin = strings.NewReader(spec.Stdin)
+			out, runErr := cmd.CombinedOutput()
+			output := string(out)
+
+			if ctx.Err() == context.DeadlineExceeded {
+				problems <- Problem{base, fmt.Sprintf("timed out after %ds\n", timeout)}
+				return
+			}
+
+			if cmd.ProcessState == nil {
+				problems <- Problem{base, fmt.Sprintf("process did not start: %v\ncommand: %q %q\n", runErr, *binary, args)}
+				return
+			}
+
+			exitCode := cmd.ProcessState.ExitCode()
+			if runErr != nil && exitCode == 0 {
+				problems <- Problem{base, fmt.Sprintf("command error: %v\noutput:\n%s\n", runErr, output)}
+				return
+			}
+
+			if exitCode != spec.ExitCode {
+				problems <- Problem{base, fmt.Sprintf("expected exit_code %d, got %d\noutput:\n%s\n", spec.ExitCode, exitCode, output)}
+				return
+			}
+
+			for _, s := range spec.StdoutContains {
+				if !strings.Contains(output, s) {
+					problems <- Problem{base, fmt.Sprintf("stdout missing %q\noutput:\n%s\n", s, output)}
+				}
+			}
+			for _, s := range spec.StderrContains {
+				if !strings.Contains(output, s) {
+					problems <- Problem{base, fmt.Sprintf("stderr missing %q\noutput:\n%s\n", s, output)}
+				}
+			}
+
+			if len(spec.Diagnostics) > 0 {
+				matches := diagRe.FindAllStringSubmatch(output, -1)
+				if len(matches) != len(spec.Diagnostics) {
+					problems <- Problem{base, fmt.Sprintf("expected %d diagnostics, got %d\noutput:\n%s\n", len(spec.Diagnostics), len(matches), output)}
+					return
+				}
 				for i, exp := range spec.Diagnostics {
 					m := matches[i]
 					// m[1]=line, m[2]=col, m[3]=severity, m[4]=msg
@@ -157,22 +184,29 @@ func main() {
 					fmt.Sscanf(m[1], "%d", &line)
 					fmt.Sscanf(m[2], "%d", &col)
 					if line != exp.Line || col != exp.Column || m[3] != exp.Severity || !strings.Contains(m[4], exp.Contains) {
-						fmt.Printf("FAIL %s: diag %d expected %d:%d %s contains %q, got %s:%s %s: %s\n", base, i, exp.Line, exp.Column, exp.Severity, exp.Contains, m[1], m[2], m[3], m[4])
-						pass = false
+						problems <- Problem{base, fmt.Sprintf("diag %d expected %d:%d %s contains %q, got %s:%s %s: %s\n", i, exp.Line, exp.Column, exp.Severity, exp.Contains, m[1], m[2], m[3], m[4])}
 					}
 				}
 			}
-		}
-
-		if !pass {
-			failed = true
-			continue
-		}
-
-		fmt.Printf("PASS %s\n", base)
+		}(e)
 	}
 
-	if failed {
+	wg.Wait()
+	close(problems)
+	<-collected
+
+	if len(failures) > 0 {
+		names := make([]string, 0, len(failures))
+		for name := range failures {
+			names = append(names, name)
+		}
+		sort.Strings(names)
+
+		fmt.Printf("%d/%d tests failed:\n", len(failures), total)
+		for _, name := range names {
+			fmt.Printf("FAIL %s:\n%s\n", name, strings.Join(failures[name], ""))
+		}
 		os.Exit(1)
 	}
+	fmt.Printf("All %d tests passed!\n", total)
 }
