@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+## [v5.1.2] - 2026-12-7
+
+- Forgot to update changelog
+
 ## [v5.1.1] - 2026-12-7
 
 - Added lsp server to wick
