@@ -199,9 +199,8 @@ func StdlibPath() (string, error) {
 // │       └── lib
 // │           └── libwick_runtime.a
 // └── std
-//
-//	└── fmt
-//	    └── fmt.wk
+//	   └── fmt
+//	       └── fmt.wk
 //
 // 29 directories, 43 files
 func Init() {
@@ -231,26 +230,47 @@ func initCache() (string, error) {
 	if err := os.MkdirAll(lockDir, 0700); err != nil {
 		return "", err
 	}
-	lock, acquired, err := acquireCacheFileLock(filepath.Join(lockDir, hash+".lock"), false, false)
+	lockPath := filepath.Join(lockDir, hash+".lock")
+
+	// Serialize cache validation and repair; wait for active shared users to exit.
+	initLock, acquired, err := acquireCacheFileLock(lockPath, true, false)
+	if err != nil {
+		return "", err
+	}
+	if !acquired {
+		return "", fmt.Errorf("failed to acquire cache initialization lock for %s", generationDir)
+	}
+
+	cacheDir := filepath.Join(generationDir, "tools")
+	if err := extractEmbeddedFiles(cacheDir); err != nil {
+		if closeErr := initLock.Close(); closeErr != nil {
+			return "", fmt.Errorf("%w; failed to release cache initialization lock: %v", err, closeErr)
+		}
+		return "", err
+	}
+
+	if err := initLock.Close(); err != nil {
+		return "", fmt.Errorf("failed to release cache initialization lock: %w", err)
+	}
+
+	// Hold a shared lock while this process uses the cache.
+	usageLock, acquired, err := acquireCacheFileLock(lockPath, false, false)
 	if err != nil {
 		return "", err
 	}
 	if !acquired {
 		return "", fmt.Errorf("failed to acquire cache use lock for %s", generationDir)
 	}
-	cacheUsageLock = lock
+	cacheUsageLock = usageLock
 	releaseCacheLock := func(cause error) (string, error) {
-		if err := lock.Close(); err != nil {
+		if err := usageLock.Close(); err != nil {
+			cacheUsageLock = nil
 			return "", fmt.Errorf("%v; failed to release cache use lock: %w", cause, err)
 		}
 		cacheUsageLock = nil
 		return "", cause
 	}
 
-	cacheDir := filepath.Join(generationDir, "tools")
-	if err := extractEmbeddedFiles(cacheDir); err != nil {
-		return releaseCacheLock(err)
-	}
 	now := time.Now()
 	if err := os.Chtimes(generationDir, now, now); err != nil {
 		return releaseCacheLock(err)
