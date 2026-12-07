@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+## [v5.1.3] - 2026-12-7
+
+- Update release workflow to let github generate release notes
+
 ## [v5.1.2] - 2026-12-7
 
 - Forgot to update changelog
