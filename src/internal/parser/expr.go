@@ -8,31 +8,19 @@ import (
 	"github.com/Grizak/Wick/src/internal/types"
 )
 
-func (p *Parser) parseComparison() (ast.NodeExpression, error) {
-	token, err := p.peek(0)
-	if err != nil {
-		return ast.NodeExpression{}, err
-	}
+func (p *Parser) parseComparison() ast.NodeExpression {
+	token := p.peek(0)
 	if token.Type == types.TokenFunctionDecl {
-		funcDecl, err := p.parseFuncDecl()
-		if err != nil {
-			return ast.NodeExpression{}, err
-		}
+		funcDecl := p.parseFuncDecl()
 		return ast.NodeExpression{
 			FuncDecl: funcDecl,
 			Pos:      funcDecl.Pos,
-		}, nil
+		}
 	}
 
-	left, err := p.parseExpression()
-	if err != nil {
-		return ast.NodeExpression{}, err
-	}
+	left := p.parseExpression()
 
-	token, err = p.peek(0)
-	if err != nil {
-		return ast.NodeExpression{}, err
-	}
+	token = p.peek(0)
 
 	var op types.BinOp
 	switch token.Type {
@@ -49,17 +37,12 @@ func (p *Parser) parseComparison() (ast.NodeExpression, error) {
 	case types.TokenGtEq:
 		op = types.BinOpGtEq
 	default:
-		return left, nil
+		return left
 	}
 
-	if _, err := p.consume(); err != nil {
-		return ast.NodeExpression{}, err
-	}
+	p.consume()
 
-	right, err := p.parseExpression()
-	if err != nil {
-		return ast.NodeExpression{}, err
-	}
+	right := p.parseExpression()
 
 	return ast.NodeExpression{
 		BinExpr: &ast.NodeBinExpr{
@@ -68,20 +51,14 @@ func (p *Parser) parseComparison() (ast.NodeExpression, error) {
 			Right: right,
 			Pos:   left.Pos,
 		},
-	}, nil
+	}
 }
 
-func (p *Parser) parseExpression() (ast.NodeExpression, error) {
-	left, err := p.parseTerm()
-	if err != nil {
-		return ast.NodeExpression{}, err
-	}
+func (p *Parser) parseExpression() ast.NodeExpression {
+	left := p.parseTerm()
 
 	for {
-		token, err := p.peek(0)
-		if err != nil {
-			return ast.NodeExpression{}, err
-		}
+		token := p.peek(0)
 
 		var op types.BinOp
 		switch token.Type {
@@ -90,17 +67,12 @@ func (p *Parser) parseExpression() (ast.NodeExpression, error) {
 		case types.TokenMinus:
 			op = types.BinOpSub
 		default:
-			return left, nil
+			return left
 		}
 
-		if _, err := p.consume(); err != nil {
-			return ast.NodeExpression{}, err
-		}
+		p.consume()
 
-		right, err := p.parseTerm()
-		if err != nil {
-			return ast.NodeExpression{}, err
-		}
+		right := p.parseTerm()
 
 		left = ast.NodeExpression{
 			BinExpr: &ast.NodeBinExpr{
@@ -113,17 +85,10 @@ func (p *Parser) parseExpression() (ast.NodeExpression, error) {
 	}
 }
 
-func (p *Parser) parseTerm() (ast.NodeExpression, error) {
-	left, err := p.parseFactor()
-	if err != nil {
-		return ast.NodeExpression{}, err
-	}
-
+func (p *Parser) parseTerm() ast.NodeExpression {
+	left := p.parseFactor()
 	for {
-		token, err := p.peek(0)
-		if err != nil {
-			return ast.NodeExpression{}, err
-		}
+		token := p.peek(0)
 
 		var op types.BinOp
 		switch token.Type {
@@ -132,17 +97,12 @@ func (p *Parser) parseTerm() (ast.NodeExpression, error) {
 		case types.TokenFSlash:
 			op = types.BinOpDiv
 		default:
-			return left, nil
+			return left
 		}
 
-		if _, err := p.consume(); err != nil {
-			return ast.NodeExpression{}, err
-		}
+		p.consume()
 
-		right, err := p.parseFactor()
-		if err != nil {
-			return ast.NodeExpression{}, err
-		}
+		right := p.parseFactor()
 
 		left = ast.NodeExpression{
 			BinExpr: &ast.NodeBinExpr{
@@ -155,82 +115,44 @@ func (p *Parser) parseTerm() (ast.NodeExpression, error) {
 	}
 }
 
-func (p *Parser) parseFactor() (ast.NodeExpression, error) {
-	token, err := p.peek(0)
-	if err != nil {
-		return ast.NodeExpression{}, err
-	}
+func (p *Parser) parseFactor() ast.NodeExpression {
+	token := p.peek(0)
 
 	if token.Type == types.TokenOpenParen {
-		_, err := p.consume()
-		if err != nil {
-			return ast.NodeExpression{}, err
-		}
-		expr, err := p.parseExpression()
-		if err != nil {
-			return ast.NodeExpression{}, err
-		}
-		_, err = p.expect(types.TokenCloseParen)
-		if err != nil {
-			return ast.NodeExpression{}, err
-		}
-		return expr, nil
+		p.consume()
+		expr := p.parseExpression()
+		p.expect(types.TokenCloseParen)
+		return expr
 	}
 
 	if token.Type == types.TokenIdent {
-		_, err := p.consume()
-		if err != nil {
-			return ast.NodeExpression{}, err
-		}
+		p.consume()
 		module := ""
 		name := *token.Value
-		if token, err := p.peek(0); err != nil {
-			return ast.NodeExpression{}, err
-		} else if token.Type == types.TokenDot {
-			_, err := p.consume()
-			if err != nil {
-				return ast.NodeExpression{}, err
-			}
-			member, err := p.expect(types.TokenIdent)
-			if err != nil {
-				return ast.NodeExpression{}, err
-			}
+		if token := p.peek(0); token.Type == types.TokenDot {
+			p.consume()
+			member := p.expect(types.TokenIdent)
 			module = name
+			if member.Value == nil {
+				return ast.NodeExpression{}
+			}
 			name = *member.Value
 		}
 		// Check if this is a function call
-		if token, err := p.peek(0); err != nil {
-			return ast.NodeExpression{}, err
-		} else if token.Type == types.TokenOpenParen {
-			_, err := p.consume() // consume (
-			if err != nil {
-				return ast.NodeExpression{}, err
-			}
+		if token := p.peek(0); token.Type == types.TokenOpenParen {
+			p.consume() // consume (
 			var args []ast.NodeExpression
-			if token, err := p.peek(0); err != nil {
-				return ast.NodeExpression{}, err
-			} else if token.Type != types.TokenCloseParen {
+			if token := p.peek(0); token.Type != types.TokenCloseParen {
 				for {
-					arg, err := p.parseExpression()
-					if err != nil {
-						return ast.NodeExpression{}, err
-					}
+					arg := p.parseExpression()
 					args = append(args, arg)
-					if token, err := p.peek(0); err != nil {
-						return ast.NodeExpression{}, err
-					} else if token.Type != types.TokenComma {
+					if token := p.peek(0); token.Type != types.TokenComma {
 						break
 					}
-					_, err = p.consume() // consume comma
-					if err != nil {
-						return ast.NodeExpression{}, err
-					}
+					p.consume() // consume comma
 				}
 			}
-			_, err = p.expect(types.TokenCloseParen)
-			if err != nil {
-				return ast.NodeExpression{}, err
-			}
+			p.expect(types.TokenCloseParen)
 			return ast.NodeExpression{
 				FuncCall: &ast.NodeFuncCall{
 					Module: module,
@@ -238,63 +160,50 @@ func (p *Parser) parseFactor() (ast.NodeExpression, error) {
 					Args:   args,
 					Pos:    token.Pos,
 				},
-			}, nil
+			}
 		}
 		if module != "" {
-			return ast.NodeExpression{}, p.error("expected function call after module namespace", token)
+			p.error("expected function call after module namespace", token)
+			return ast.NodeExpression{}
 		}
-		return ast.NodeExpression{Ident: token.Value, Pos: token.Pos}, nil
+		return ast.NodeExpression{Ident: token.Value, Pos: token.Pos}
 	}
 
 	if token.Type == types.TokenIntLit {
-		_, err := p.consume()
-		if err != nil {
-			return ast.NodeExpression{}, err
-		}
+		p.consume()
 		i, err := strconv.Atoi(*token.Value)
 		if err != nil {
-			return ast.NodeExpression{}, p.error("invalid int literal", token)
+			p.error("invalid int literal", token)
 		}
-		return ast.NodeExpression{IntLit: &i, Pos: token.Pos}, nil
+		return ast.NodeExpression{IntLit: &i, Pos: token.Pos}
 	}
 
 	if token.Type == types.TokenFloatLit {
-		_, err := p.consume()
-		if err != nil {
-			return ast.NodeExpression{}, err
-		}
+		p.consume()
+
 		f, err := strconv.ParseFloat(*token.Value, 64)
 		if err != nil {
-			return ast.NodeExpression{}, p.error("invalid float literal", token)
+			p.error("invalid float literal", token)
 		}
-		return ast.NodeExpression{FloatLit: &f, Pos: token.Pos}, nil
+		return ast.NodeExpression{FloatLit: &f, Pos: token.Pos}
 	}
 
 	if token.Type == types.TokenStringLit {
-		_, err := p.consume()
-		if err != nil {
-			return ast.NodeExpression{}, err
-		}
-		return ast.NodeExpression{StringLit: token.Value, Pos: token.Pos}, nil
+		p.consume()
+		return ast.NodeExpression{StringLit: token.Value, Pos: token.Pos}
 	}
 
 	if token.Type == types.TokenTrue {
-		_, err := p.consume()
-		if err != nil {
-			return ast.NodeExpression{}, err
-		}
+		p.consume()
 		t := true
-		return ast.NodeExpression{BoolLit: &t, Pos: token.Pos}, nil
+		return ast.NodeExpression{BoolLit: &t, Pos: token.Pos}
 	}
 
 	if token.Type == types.TokenFalse {
-		_, err := p.consume()
-		if err != nil {
-			return ast.NodeExpression{}, err
-		}
+		p.consume()
 		f := false
-		return ast.NodeExpression{BoolLit: &f, Pos: token.Pos}, nil
+		return ast.NodeExpression{BoolLit: &f, Pos: token.Pos}
 	}
-
-	return ast.NodeExpression{}, p.error(fmt.Sprintf("expected literal or identifier, got %s", token.Type), token)
+	p.error(fmt.Sprintf("expected literal or identifier, got %s", token.Type), token)
+	return ast.NodeExpression{}
 }

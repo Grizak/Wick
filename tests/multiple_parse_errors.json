@@ -1,0 +1,9 @@
+{
+  "cmd": "build",
+  "exit_code": 1,
+  "diagnostics": [
+    { "line": 2, "column": 11, "severity": "error", "contains": "expected literal" },
+    { "line": 3, "column": 11, "severity": "error", "contains": "expected literal" },
+    { "line": 4, "column": 11, "severity": "error", "contains": "expected literal" }
+  ]
+}

@@ -1,0 +1,5 @@
+fn main(): i32 {
+	let scale: f64 = 2.5
+	let result: f64 = scale + 1.5
+	return 0
+}

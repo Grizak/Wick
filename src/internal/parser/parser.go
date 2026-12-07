@@ -15,6 +15,7 @@ type Parser struct {
 	Libs     []string
 	libsSeen map[string]bool
 	sawEOF   bool
+	Diags    []types.Diagnostic
 }
 
 func NewParser() *Parser {
@@ -24,72 +25,60 @@ func NewParser() *Parser {
 }
 
 // Read from input, block when input is empty
-func (p *Parser) Parse(input chan types.LexerResult, dir string) (ast.NodeProgram, error) {
+func (p *Parser) Parse(input chan types.LexerResult, dir string) (ast.NodeProgram, []types.Diagnostic) {
 	p.input = input
 	var program ast.NodeProgram
-	stmts, err := p.parseStatements(types.TokenEOF)
-	if err != nil {
-		return program, err
-	}
+	stmts := p.parseStatements(types.TokenEOF)
 	program.Statements = stmts
 	program.Dir = dir
-	return program, nil
+	return program, p.Diags
 }
 
-func (p *Parser) parseExit() (*ast.NodeExit, error) {
-	_, err := p.expect(types.TokenOpenParen)
-	if err != nil {
-		return &ast.NodeExit{}, err
-	}
-	expr, err := p.parseComparison()
-	if err != nil {
-		return &ast.NodeExit{}, err
-	}
-	_, err = p.expect(types.TokenCloseParen)
-	if err != nil {
-		return &ast.NodeExit{}, err
-	}
-
-	return &ast.NodeExit{Expr: expr, Pos: expr.Pos}, nil
+func (p *Parser) parseExit() *ast.NodeExit {
+	p.expect(types.TokenOpenParen)
+	expr := p.parseComparison()
+	p.expect(types.TokenCloseParen)
+	return &ast.NodeExit{Expr: expr, Pos: expr.Pos}
 }
 
-func (p *Parser) error(msg string, token types.Token) *types.CompileError {
-	return &types.CompileError{
+func (p *Parser) error(msg string, token types.Token) {
+	p.AppendDiag(types.Diagnostic{Err: &types.CompileError{
 		File: token.Pos.Filename,
 		Pos:  &token.Pos,
 		Msg:  msg,
-	}
+	}})
 }
 
-func (p *Parser) expect(tokenType types.TokenType) (types.Token, error) {
-	token, err := p.consume()
-	if err != nil {
-		return types.Token{}, err
-	}
+func (p *Parser) expect(tokenType types.TokenType) types.Token {
+	token := p.consume()
 	if token.Type != tokenType {
-		return token, p.error(fmt.Sprintf("expected `%s` but got `%s`", tokenType, token.Type), token)
+		p.error(fmt.Sprintf("expected `%s` but got `%s`", tokenType, token.Type), token)
+		return token
 	}
-	return token, nil
+	return token
 }
 
-func (p *Parser) peek(offset int) (types.Token, error) {
+func (p *Parser) peek(offset int) types.Token {
 	utils.Debug(fmt.Sprintf("[peek offset=%d buffer=%d sawEOF=%v]", offset, len(p.buffer), p.sawEOF))
 	if p.sawEOF {
-		return types.Token{Type: types.TokenEOF}, nil
+		return types.Token{Type: types.TokenEOF}
 	}
 
 	if offset < 0 {
-		return types.Token{}, fmt.Errorf("negative lookahead offset: %d", offset)
+		p.AppendDiag(types.Diagnostic{Err: fmt.Errorf("negative lookahead offset: %d", offset)})
+		return types.Token{}
 	}
 
 	for len(p.buffer) <= offset {
 		result, ok := <-p.input
 		if !ok {
 			// The lexer should emit EOF before closing the channel.
-			return types.Token{}, fmt.Errorf("lexer input closed before EOF (peek)")
+			p.AppendDiag(types.Diagnostic{Err: fmt.Errorf("lexer input closed before EOF (peek)")})
+			return types.Token{}
 		}
 		if result.Err != nil {
-			return types.Token{}, result.Err
+			p.AppendDiag(types.Diagnostic{Err: result.Err})
+			return types.Token{}
 		}
 
 		p.buffer = append(p.buffer, result)
@@ -102,59 +91,65 @@ func (p *Parser) peek(offset int) (types.Token, error) {
 		}
 	}
 
-	return p.buffer[offset].Token, nil
+	return p.buffer[offset].Token
 }
 
-func (p *Parser) consume() (types.Token, error) {
+func (p *Parser) consume() types.Token {
 	utils.Debug(fmt.Sprintf("[consume buffer=%d sawEOF=%v]", len(p.buffer), p.sawEOF))
 	if p.sawEOF {
-		return types.Token{Type: types.TokenEOF}, nil
+		return types.Token{Type: types.TokenEOF}
 	}
 
 	if len(p.buffer) == 0 {
 		result, ok := <-p.input
 		if !ok {
-			return types.Token{}, fmt.Errorf("lexer input closed before EOF (consume)")
+			p.AppendDiag(types.Diagnostic{Err: fmt.Errorf("lexer input closed before EOF (consume)")})
+			return types.Token{}
 		}
 		if result.Err != nil {
-			return types.Token{}, result.Err
+			p.AppendDiag(types.Diagnostic{Err: result.Err})
+			return types.Token{}
 		}
-		return result.Token, nil
+		return result.Token
 	}
 
 	result := p.buffer[0]
 	p.buffer = p.buffer[1:]
 
 	if result.Err != nil {
-		return types.Token{}, result.Err
+		p.AppendDiag(types.Diagnostic{Err: result.Err})
+		return types.Token{}
 	}
 
 	if result.Token.Type == types.TokenEOF {
 		p.sawEOF = true
 	}
-	return result.Token, nil
+	return result.Token
 }
 
-func (p *Parser) tryConsume(tokenType types.TokenType) (bool, error) {
+func (p *Parser) tryConsume(tokenType types.TokenType) bool {
 	utils.Debug(fmt.Sprintf("[tryConsume want=%s buffer=%d sawEOF=%v]", tokenType, len(p.buffer), p.sawEOF))
 	if p.sawEOF {
-		return false, nil
+		return false
 	}
 
 	if len(p.buffer) == 0 {
 		result, ok := <-p.input
 		if !ok {
-			return false, fmt.Errorf("lexer input closed before EOF (tryConsume)")
+			p.AppendDiag(types.Diagnostic{Err: fmt.Errorf("lexer input closed before EOF (tryConsume)")})
+			return false
 		}
 		if result.Err != nil {
-			return false, result.Err
+			p.AppendDiag(types.Diagnostic{Err: result.Err})
+			return false
 		}
 		p.buffer = append(p.buffer, result)
 	}
 
 	result := p.buffer[0]
 	if result.Err != nil {
-		return false, result.Err
+		p.AppendDiag(types.Diagnostic{Err: result.Err})
+		return false
 	}
 
 	if result.Token.Type == types.TokenEOF {
@@ -162,11 +157,11 @@ func (p *Parser) tryConsume(tokenType types.TokenType) (bool, error) {
 	}
 
 	if result.Token.Type != tokenType {
-		return false, nil
+		return false
 	}
 
 	p.buffer = p.buffer[1:]
-	return true, nil
+	return true
 }
 
 func (p *Parser) AddLibs(libs string) {
@@ -181,53 +176,45 @@ func (p *Parser) AddLibs(libs string) {
 	}
 }
 
-func (p *Parser) expectSep() error {
-	utils.Debug("[expectSep]")
-	consumed := false
+func (p *Parser) expectSep() {
+	consumedAny := false
+
 	for {
-		if ok, err := p.tryConsume(types.TokenSemicolon); err != nil {
-			return err
-		} else if ok {
-			consumed = true
+		if p.tryConsume(types.TokenSemicolon) {
+			consumedAny = true
+			continue
+		}
+		if p.tryConsume(types.TokenNewline) {
+			consumedAny = true
 			continue
 		}
 
-		if ok, err := p.tryConsume(types.TokenNewline); err != nil {
-			return err
-		} else if ok {
-			consumed = true
-			continue
+		if !consumedAny {
+			token := p.peek(0)
+			p.error("expected semicolon or newline", token)
 		}
-
-		if !consumed {
-			token, err := p.peek(0)
-			if err != nil {
-				return err
-			}
-			return p.error("expected semicolon or newline", token)
-		}
-		return nil
+		return
 	}
 }
 
-func (p *Parser) tryConsumeSep() (bool, error) {
+func (p *Parser) tryConsumeSep() bool {
 	utils.Debug("[expectSep]")
 	consumed := false
 	for {
-		if ok, err := p.tryConsume(types.TokenSemicolon); err != nil {
-			return false, err
-		} else if ok {
+		if ok := p.tryConsume(types.TokenSemicolon); ok {
 			consumed = true
 			continue
 		}
 
-		if ok, err := p.tryConsume(types.TokenNewline); err != nil {
-			return false, err
-		} else if ok {
+		if ok := p.tryConsume(types.TokenNewline); ok {
 			consumed = true
 			continue
 		}
 
-		return consumed, nil
+		return consumed
 	}
+}
+
+func (p *Parser) AppendDiag(diag types.Diagnostic) {
+	p.Diags = append(p.Diags, diag)
 }

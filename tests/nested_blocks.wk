@@ -1,0 +1,16 @@
+fn main(): i32 {
+	let value = 1
+	{
+		let value = 2
+		{
+			let value = 3
+			if value == 3 {
+				value = 4
+			}
+		}
+	}
+	if value == 1 {
+		return 0
+	}
+	return 1
+}

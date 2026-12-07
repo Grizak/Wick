@@ -9,7 +9,9 @@ var initCmd = &cobra.Command{
 	Use:   "init",
 	Short: "Initialize the wick toolchain onto disk",
 	RunE: func(_ *cobra.Command, _ []string) error {
-		return tools.Init()
+		tools.Init()
+		_, err := tools.CacheDir()
+		return err
 	},
 }
 

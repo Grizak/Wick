@@ -4,7 +4,7 @@ on:
   push:
     tags:
       - "v*"
-  pull_request: # Has to succeed before a merge
+  pull_request:
     branches:
       - master
 
@@ -27,8 +27,26 @@ jobs:
           lfs: false
           submodules: true
 
+      - name: Join tailnet
+        if: env.TS_CLIENT_SECRET != ''
+        uses: tailscale/github-action@v3
+        with:
+          oauth-client-id: ${{ secrets.TS_CLIENT_ID }}
+          oauth-secret: ${{ secrets.TS_CLIENT_SECRET }}
+          tags: tag:ci
+        env:
+          TS_CLIENT_SECRET: ${{ secrets.TS_CLIENT_SECRET }}
+
+      - name: Install sccache
+        uses: taiki-e/install-action@v2
+        with:
+          tool: sccache
+
+      - name: Start sccache
+        run: sccache --start-server
+
       - name: Pull LFS objects from Forgejo
-        run: git lfs pull --include="src/internal/llvm/toolchain/libc/*,src/internal/llvm/toolchain/lib/${{ matrix.platform }},src/internal/llvm/toolchain/runtime/,toolchains/musl/${{ matrix.platform }}"
+        run: git lfs pull --include="src/internal/llvm/toolchain/libc/*,src/internal/llvm/toolchain/lib/${{ matrix.platform }},src/internal/llvm/toolchain/runtime/,install/,toolchains/musl/${{ matrix.platform }}"
       - name: Export LLVM link flags
         env:
           PLATFORM: ${{ matrix.platform }}
@@ -48,6 +66,15 @@ jobs:
           args: release --clean --skip=publish --config .goreleaser.${{ matrix.platform }}.yaml
         env:
           PROJECT_ROOT: ${{ github.workspace }}
+      - name: Exclude other component tags
+        if: github.ref_type != 'tag'
+        shell: bash
+        run: |
+          git tag --list 'code-v*' | xargs -r git tag -d
+      - name: Test
+        if: github.ref_type != 'tag'
+        run: |
+          make test-e2e
       - name: Check git status
         if: github.ref_type != 'tag'
         run: |
@@ -100,15 +127,32 @@ jobs:
           submodules: true
       - name: Pull LFS objects from Forgejo
         run: |
-          git lfs pull --include="src/internal/llvm/toolchain/libc/*,src/internal/llvm/toolchain/lib/windows_amd64/*,src/internal/llvm/toolchain/runtime/"
+          git lfs pull --include="src/internal/llvm/toolchain/libc/*,src/internal/llvm/toolchain/lib/windows_amd64/*,src/internal/llvm/toolchain/runtime/,install/"
           # tell git to ignore musl changes (tracked files)
           git ls-files -z toolchains/musl/ | xargs -0 git update-index --skip-worktree --
           git status --porcelain # should be clean
+      - name: Join tailnet
+        if: env.TS_CLIENT_SECRET != ''
+        uses: tailscale/github-action@v3
+        with:
+          oauth-client-id: ${{ secrets.TS_CLIENT_ID }}
+          oauth-secret: ${{ secrets.TS_CLIENT_SECRET }}
+          tags: tag:ci
+        env:
+          TS_CLIENT_SECRET: ${{ secrets.TS_CLIENT_SECRET }}
+
+      - name: Install sccache
+        uses: taiki-e/install-action@v2
+        with:
+          tool: sccache
+
+      - name: Start sccache
+        run: sccache --start-server
       - uses: msys2/setup-msys2@v2
         id: msys2
         with:
           msystem: CLANG64
-          update: false
+          update: true
           install: >-
             mingw-w64-clang-x86_64-clang
             mingw-w64-clang-x86_64-binutils
@@ -135,6 +179,20 @@ jobs:
           args: release --clean --skip=publish --config .goreleaser.windows-amd64.yaml
         env:
           PROJECT_ROOT: ${{ github.workspace }}
+
+      - name: Exclude other component tags
+        if: github.ref_type != 'tag'
+        shell: pwsh
+        run: |
+          git tag --list 'code-v*' | ForEach-Object {
+            git tag -d $_
+          }
+
+      - name: Test
+        if: github.ref_type != 'tag'
+        run: |
+          make test-e2e
+
       - name: Check git status
         if: github.ref_type != 'tag'
         run: |
@@ -175,20 +233,41 @@ jobs:
           submodules: true
       - name: Pull LFS objects from Forgejo
         run: |
-          git lfs pull --include="src/internal/llvm/toolchain/libc/*,src/internal/llvm/toolchain/lib/windows_arm64/*,src/internal/llvm/toolchain/runtime/"
+          git lfs pull --include="src/internal/llvm/toolchain/libc/*,src/internal/llvm/toolchain/lib/windows_arm64/*,src/internal/llvm/toolchain/runtime/,install/"
           # tell git to ignore musl changes (tracked files)
           git ls-files -z toolchains/musl/ | xargs -0 git update-index --skip-worktree --
           git status --porcelain # should be clean
+      - name: Join tailnet
+        if: env.TS_CLIENT_SECRET != ''
+        uses: tailscale/github-action@v3
+        with:
+          oauth-client-id: ${{ secrets.TS_CLIENT_ID }}
+          oauth-secret: ${{ secrets.TS_CLIENT_SECRET }}
+          tags: tag:ci
+        env:
+          TS_CLIENT_SECRET: ${{ secrets.TS_CLIENT_SECRET }}
+
+      - name: Install sccache
+        uses: taiki-e/install-action@v2
+        with:
+          tool: sccache
+
+      - name: Start sccache
+        run: sccache --start-server
       - uses: msys2/setup-msys2@v2
         id: msys2
         with:
           msystem: CLANGARM64
-          update: false
+          update: true
           install: >-
             mingw-w64-clang-aarch64-clang
       - name: Put CLANGARM64 on PATH
         shell: pwsh
-        run: Add-Content $env:GITHUB_PATH "${{ steps.msys2.outputs.msys2-location }}\clangarm64\bin"
+        run: |
+          $clangBin = "${{ steps.msys2.outputs.msys2-location }}\clangarm64\bin"
+          Add-Content $env:GITHUB_PATH $clangBin
+          Add-Content $env:GITHUB_ENV "CC=$clangBin\clang.exe"
+          Add-Content $env:GITHUB_ENV "CXX=$clangBin\clang++.exe"
       - name: Export LLVM link flags
         shell: bash
         run: |
@@ -203,6 +282,18 @@ jobs:
           args: release --clean --skip=publish --config .goreleaser.windows-arm64.yaml
         env:
           PROJECT_ROOT: ${{ github.workspace }}
+
+      - name: Exclude other component tags
+        if: github.ref_type != 'tag'
+        shell: pwsh
+        run: |
+          git tag --list 'code-v*' | ForEach-Object {
+            git tag -d $_
+          }
+      - name: Test
+        if: github.ref_type != 'tag'
+        run: |
+          make test-e2e
       - name: Check git status
         if: github.ref_type != 'tag'
         run: |
@@ -243,10 +334,27 @@ jobs:
           submodules: true
       - name: Pull LFS objects from Forgejo
         run: |
-          git lfs pull --include="src/internal/llvm/toolchain/libc/*,src/internal/llvm/toolchain/lib/darwin_arm64/*,src/internal/llvm/toolchain/runtime/"
+          git lfs pull --include="src/internal/llvm/toolchain/libc/*,src/internal/llvm/toolchain/lib/darwin_arm64/*,src/internal/llvm/toolchain/runtime/,install/"
           # tell git to ignore musl changes (tracked files)
           git ls-files -z toolchains/musl/ | xargs -0 git update-index --skip-worktree --
           git status --porcelain # should be clean
+      - name: Join tailnet
+        if: env.TS_CLIENT_SECRET != ''
+        uses: tailscale/github-action@v3
+        with:
+          oauth-client-id: ${{ secrets.TS_CLIENT_ID }}
+          oauth-secret: ${{ secrets.TS_CLIENT_SECRET }}
+          tags: tag:ci
+        env:
+          TS_CLIENT_SECRET: ${{ secrets.TS_CLIENT_SECRET }}
+
+      - name: Install sccache
+        uses: taiki-e/install-action@v2
+        with:
+          tool: sccache
+
+      - name: Start sccache
+        run: sccache --start-server
       - name: Export LLVM link flags
         shell: bash
         run: |
@@ -261,6 +369,15 @@ jobs:
           args: release --clean --skip=publish --config .goreleaser.darwin.yaml
         env:
           PROJECT_ROOT: ${{ github.workspace }}
+      - name: Exclude other component tags
+        if: github.ref_type != 'tag'
+        shell: bash
+        run: |
+          git tag --list 'code-v*' | xargs -r git tag -d
+      - name: Test
+        if: github.ref_type != 'tag'
+        run: |
+          make test-e2e
       - name: Check git status
         if: github.ref_type != 'tag'
         run: |

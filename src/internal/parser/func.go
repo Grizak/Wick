@@ -6,98 +6,60 @@ import (
 	"github.com/Grizak/Wick/src/internal/utils"
 )
 
-func (p *Parser) parseFuncDecl() (*ast.NodeFuncDecl, error) {
-	start, err := p.peek(0)
-	if err != nil {
-		return nil, err
-	}
+func (p *Parser) parseFuncDecl() *ast.NodeFuncDecl {
+	start := p.peek(0)
 
 	if start.Type == types.TokenFunctionDecl {
-		if _, err := p.consume(); err != nil {
-			return nil, err
-		}
+		p.consume()
 	}
 
-	params, err := p.parseParams()
-	if err != nil {
-		return nil, err
-	}
+	params := p.parseParams()
 
 	var returnType *string
-	token, err := p.peek(0)
-	if err != nil {
-		return nil, err
-	}
+	token := p.peek(0)
 	if token.Type == types.TokenColon {
-		if _, err := p.consume(); err != nil {
-			return nil, err
-		}
+		p.consume()
 
-		typeName, err := p.parseType()
-		if err != nil {
-			return nil, err
-		}
+		typeName := p.parseType()
 		returnType = &typeName
 	}
 
-	body, err := p.parseBlock()
-	if err != nil {
-		return nil, err
-	}
+	body := p.parseBlock()
 
 	return &ast.NodeFuncDecl{
 		Body:       *body,
 		Params:     params,
 		ReturnType: returnType,
 		Pos:        start.Pos,
-	}, nil
+	}
 }
 
-func (p *Parser) parseReturnStmt() (*ast.NodeReturn, error) {
-	token, err := p.expect(types.TokenReturnStmt)
-	if err != nil {
-		return nil, err
-	}
+func (p *Parser) parseReturnStmt() *ast.NodeReturn {
+	token := p.expect(types.TokenReturnStmt)
 
-	expr, err := p.parseExpression()
-	if err != nil {
-		return nil, err
-	}
+	expr := p.parseExpression()
 
-	return &ast.NodeReturn{Expr: &expr, Pos: token.Pos}, nil
+	return &ast.NodeReturn{Expr: &expr, Pos: token.Pos}
 }
 
-func (p *Parser) parseParam() (*ast.NodeParam, error) {
-	name, err := p.expect(types.TokenIdent)
-	if err != nil {
-		return nil, err
+func (p *Parser) parseParam() *ast.NodeParam {
+	name := p.expect(types.TokenIdent)
+
+	if name.Value == nil {
+		return nil
 	}
 
 	var typeName *string
-	if token, err := p.peek(0); err != nil {
-		return nil, err
-	} else if token.Type == types.TokenColon {
-		if _, err := p.consume(); err != nil {
-			return nil, err
-		}
-		typeStr, err := p.parseType()
-		if err != nil {
-			return nil, err
-		}
+	if token := p.peek(0); token.Type == types.TokenColon {
+		p.consume()
+		typeStr := p.parseType()
 		typeName = &typeStr
 	}
 
 	var defaultExpr *ast.NodeExpression
-	if token, err := p.peek(0); err != nil {
-		return nil, err
-	} else if token.Type == types.TokenEquals {
-		if _, err := p.consume(); err != nil {
-			return nil, err
-		}
-		expr, err := p.parseComparison()
-		if err != nil {
-			return nil, err
-		}
+	if token := p.peek(0); token.Type == types.TokenEquals {
+		p.consume()
+		expr := p.parseComparison()
 		defaultExpr = &expr
 	}
 
@@ -106,100 +68,64 @@ func (p *Parser) parseParam() (*ast.NodeParam, error) {
 		Type:    typeName,
 		Default: defaultExpr,
 		Pos:     name.Pos,
-	}, nil
+	}
 }
 
-func (p *Parser) parseParams() ([]ast.NodeParam, error) {
+func (p *Parser) parseParams() []ast.NodeParam {
 	var params []ast.NodeParam
 
-	if _, err := p.expect(types.TokenOpenParen); err != nil {
-		return nil, err
-	}
+	p.expect(types.TokenOpenParen)
 
-	token, err := p.peek(0)
-	if err != nil {
-		return nil, err
-	}
+	token := p.peek(0)
 	if token.Type != types.TokenCloseParen {
 		for {
-			param, err := p.parseParam()
-			if err != nil {
-				return nil, err
-			}
+			param := p.parseParam()
 			params = append(params, *param)
 
-			hasComma, err := p.tryConsume(types.TokenComma)
-			if err != nil {
-				return nil, err
-			}
+			hasComma := p.tryConsume(types.TokenComma)
 			if !hasComma {
 				break
 			}
 		}
 	}
 
-	if _, err := p.expect(types.TokenCloseParen); err != nil {
-		return nil, err
-	}
+	p.expect(types.TokenCloseParen)
 
-	return params, nil
+	return params
 }
 
-func (p *Parser) parseFuncCall() (ast.NodeFuncCall, error) {
+func (p *Parser) parseFuncCall() ast.NodeFuncCall {
 	utils.Debug("parseFuncCall called")
-	token, err := p.consume()
-	if err != nil {
-		return ast.NodeFuncCall{}, err
+	token := p.consume()
+	if token.Value == nil {
+		p.error("Expected identifier after `.`", token)
+		return ast.NodeFuncCall{}
 	}
 	module := ""
 	name := *token.Value
-	if token, err := p.peek(0); err != nil {
-		return ast.NodeFuncCall{}, err
-	} else if token.Type == types.TokenDot {
-		_, err := p.consume()
-		if err != nil {
-			return ast.NodeFuncCall{}, err
-		}
-		member, err := p.expect(types.TokenIdent)
-		if err != nil {
-			return ast.NodeFuncCall{}, err
-		}
+	if token := p.peek(0); token.Type == types.TokenDot {
+		p.consume()
+		member := p.expect(types.TokenIdent)
 		module = name
 		name = *member.Value
 	}
-	_, err = p.consume() // consume (
-	if err != nil {
-		return ast.NodeFuncCall{}, err
-	}
+	p.consume() // consume (
 	var args []ast.NodeExpression
-	if token, err := p.peek(0); err != nil {
-		return ast.NodeFuncCall{}, err
-	} else if token.Type != types.TokenCloseParen {
+	if token := p.peek(0); token.Type != types.TokenCloseParen {
 		for {
-			arg, err := p.parseExpression()
-			if err != nil {
-				return ast.NodeFuncCall{}, err
-			}
+			arg := p.parseExpression()
 			args = append(args, arg)
-			if token, err := p.peek(0); err != nil {
-				return ast.NodeFuncCall{}, err
-			} else if token.Type != types.TokenComma {
+			if token := p.peek(0); token.Type != types.TokenComma {
 				break
 			}
-			_, err = p.consume() // consume comma
-			if err != nil {
-				return ast.NodeFuncCall{}, err
-			}
+			p.consume() // consume comma
 		}
 	}
-	_, err = p.expect(types.TokenCloseParen)
-	if err != nil {
-		return ast.NodeFuncCall{}, err
-	}
+	p.expect(types.TokenCloseParen)
 	return ast.NodeFuncCall{
 		Module: module,
 		Name:   name,
 		Args:   args,
 		Pos:    token.Pos,
-	}, nil
+	}
 }

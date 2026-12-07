@@ -1,0 +1,9 @@
+// Leading comment
+fn main(): i32 {
+	// Inline-style comment
+	let answer = 42 // trailing comment
+	if answer == 42 {
+		return 0
+	}
+	return 1
+}

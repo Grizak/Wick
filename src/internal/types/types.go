@@ -27,3 +27,7 @@ type Type interface {
 	SizeBytes() int
 	Equals(other Type) bool
 }
+
+type Diagnostic struct {
+	Err error
+}

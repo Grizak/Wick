@@ -1,0 +1,6 @@
+{
+  "cmd": "build",
+  "exit_code": 1,
+  "stdout_contains": ["expected a boolean expression"],
+  "timeout_seconds": 10
+}

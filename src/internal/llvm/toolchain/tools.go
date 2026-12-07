@@ -1,12 +1,22 @@
 package toolchain
 
 import (
+	"bytes"
 	"embed"
+	"fmt"
+	"hash/fnv"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
+	"sync"
+	"time"
 )
+
+// maxCacheGenerations bounds the number of versioned tools caches retained.
+const maxCacheGenerations = 5
 
 //go:embed libc
 var embeddedLibc embed.FS
@@ -17,13 +27,40 @@ var embeddedRuntime embed.FS
 //go:embed std
 var embeddedStdlib embed.FS
 
-func CacheDir() (string, error) {
-	base, err := os.UserCacheDir()
+var (
+	cacheOnce sync.Once
+	cacheWg   sync.WaitGroup
+	cacheDir  string
+	cacheErr  error
+	// Keep the current generation locked for this process's lifetime.
+	cacheUsageLock *cacheFileLock
+
+	embeddedRuntimeDirs = []string{
+		"runtime-linux-amd64", "runtime-linux-arm64",
+		"runtime-darwin-amd64", "runtime-darwin-arm64",
+		"runtime-windows-amd64", "runtime-windows-arm64",
+	}
+)
+
+func CacheDirRoot() (string, error) {
+	return os.UserCacheDir()
+}
+
+func CacheRoot() (string, error) {
+	root, err := CacheDirRoot()
 	if err != nil {
 		return "", err
 	}
-	dir := filepath.Join(base, "wick", "tools")
-	return dir, nil
+	return filepath.Join(root, "wick"), nil
+}
+
+// CacheDir returns this build's extracted tools directory, e.g.
+// ~/.cache/wick/3f2a9c1d0b7e4a55/tools. On first use in a process it extracts
+// or repairs the embedded files in the cache.
+func CacheDir() (string, error) {
+	Init()
+	cacheWg.Wait()
+	return cacheDir, cacheErr
 }
 
 // LibcCacheDir returns e.g. ~/.cache/wick/tools/libc/linux_amd64
@@ -47,16 +84,10 @@ func RuntimeCacheDir(platform string) (string, error) {
 // LibcDir is what Link() should call.
 // platform is your existing style: linux_amd64, darwin_arm64, windows_amd64, etc.
 func LibcDir(platform string) (string, error) {
-	if err := Init(); err != nil {
-		return "", err
-	}
 	return LibcCacheDir(platform)
 }
 
 func RuntimeDir(platform string) (string, error) {
-	if err := Init(); err != nil {
-		return "", err
-	}
 	return RuntimeCacheDir(platform)
 }
 
@@ -83,19 +114,11 @@ func RuntimeLibFile(platform string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	var libFile string
-	if strings.HasPrefix(platform, "windows") {
-		libFile = filepath.Join(dir, "wick_runtime.lib")
-	} else {
-		libFile = filepath.Join(dir, "libwick_runtime.a")
-	}
+	libFile := filepath.Join(dir, "libwick_runtime.a")
 	return libFile, nil
 }
 
 func StdlibPath() (string, error) {
-	if err := Init(); err != nil {
-		return "", err
-	}
 	dir, err := CacheDir()
 	if err != nil {
 		return "", err
@@ -103,8 +126,10 @@ func StdlibPath() (string, error) {
 	return filepath.Join(dir, "std"), nil
 }
 
-// Init initializes the cache directory and extracts the embedded libc and runtime files to it. Should look like
-// ~/.cache/wick/tools/
+// Init initializes the cache directory and validates or extracts the embedded files.
+// It does this asynchronously, so callers should call CacheDir() to wait for initialization.
+// Should look like this:
+// ~/.cache/wick/<hash>/tools/
 // ├── libc
 // │   ├── darwin_amd64
 // │   │   ├── libSystem.B.tbd
@@ -153,12 +178,12 @@ func StdlibPath() (string, error) {
 // │   │   │   └── runtime.h
 // │   │   └── lib
 // │   │       └── libwick_runtime.a
-// │   ├── macos_amd64
+// │   ├── darwin_amd64
 // │   │   ├── include
 // │   │   │   └── runtime.h
 // │   │   └── lib
 // │   │       └── libwick_runtime.a
-// │   ├── macos_arm64
+// │   ├── darwin_arm64
 // │   │   ├── include
 // │   │   │   └── runtime.h
 // │   │   └── lib
@@ -167,118 +192,387 @@ func StdlibPath() (string, error) {
 // │   │   ├── include
 // │   │   │   └── runtime.h
 // │   │   └── lib
-// │   │       └── wick_runtime.lib
+// │   │       └── libwick_runtime.a
 // │   └── windows_arm64
 // │       ├── include
 // │       │   └── runtime.h
 // │       └── lib
-// │           └── wick_runtime.lib
+// │           └── libwick_runtime.a
 // └── std
-//     └── fmt
-//         └── fmt.wk
+//	   └── fmt
+//	       └── fmt.wk
 //
 // 29 directories, 43 files
-
-func Init() error {
-	dir, err := CacheDir()
-	if err != nil {
-		return err
-	}
-
-	// Clear the directory first so we get a clean copy
-	// with the correct binaries for this version on the compiler
-	if err := os.RemoveAll(dir); err != nil {
-		return err
-	}
-
-	if err := os.MkdirAll(dir, 0755); err != nil {
-		return err
-	}
-
-	// Extract everything under libc/ to ~/.cache/wick/tools/libc/<platform>/
-	err = fs.WalkDir(embeddedLibc, "libc", func(path string, d fs.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		if d.IsDir() {
-			return nil
-		}
-
-		data, err := embeddedLibc.ReadFile(path)
-		if err != nil {
-			return err
-		}
-
-		// path = libc/linux_amd64/crt1.o
-		// rel  = linux_amd64/crt1.o
-		rel := strings.TrimPrefix(path, "libc/")
-		outPath := filepath.Join(dir, "libc", rel)
-
-		if err := os.MkdirAll(filepath.Dir(outPath), 0755); err != nil {
-			return err
-		}
-		return os.WriteFile(outPath, data, 0644)
+func Init() {
+	cacheOnce.Do(func() {
+		cacheWg.Add(1)
+		go func() {
+			defer cacheWg.Done()
+			cacheDir, cacheErr = initCache()
+		}()
 	})
+}
+
+func initCache() (string, error) {
+	hash, err := binaryHash()
+	if err != nil {
+		return "", err
+	}
+	root, err := CacheRoot()
+	if err != nil {
+		return "", err
+	}
+	generationDir := filepath.Join(root, hash)
+	if err := os.MkdirAll(generationDir, 0755); err != nil {
+		return "", err
+	}
+	lockDir := filepath.Join(root, ".locks")
+	if err := os.MkdirAll(lockDir, 0700); err != nil {
+		return "", err
+	}
+	lockPath := filepath.Join(lockDir, hash+".lock")
+
+	// Serialize cache validation and repair; wait for active shared users to exit.
+	initLock, acquired, err := acquireCacheFileLock(lockPath, true, false)
+	if err != nil {
+		return "", err
+	}
+	if !acquired {
+		return "", fmt.Errorf("failed to acquire cache initialization lock for %s", generationDir)
+	}
+
+	cacheDir := filepath.Join(generationDir, "tools")
+	if err := extractEmbeddedFiles(cacheDir); err != nil {
+		if closeErr := initLock.Close(); closeErr != nil {
+			return "", fmt.Errorf("%w; failed to release cache initialization lock: %v", err, closeErr)
+		}
+		return "", err
+	}
+
+	if err := initLock.Close(); err != nil {
+		return "", fmt.Errorf("failed to release cache initialization lock: %w", err)
+	}
+
+	// Hold a shared lock while this process uses the cache.
+	usageLock, acquired, err := acquireCacheFileLock(lockPath, false, false)
+	if err != nil {
+		return "", err
+	}
+	if !acquired {
+		return "", fmt.Errorf("failed to acquire cache use lock for %s", generationDir)
+	}
+	cacheUsageLock = usageLock
+	releaseCacheLock := func(cause error) (string, error) {
+		if err := usageLock.Close(); err != nil {
+			cacheUsageLock = nil
+			return "", fmt.Errorf("%v; failed to release cache use lock: %w", cause, err)
+		}
+		cacheUsageLock = nil
+		return "", cause
+	}
+
+	now := time.Now()
+	if err := os.Chtimes(generationDir, now, now); err != nil {
+		return releaseCacheLock(err)
+	}
+	if err := evictCache(root, generationDir); err != nil {
+		return releaseCacheLock(err)
+	}
+	return cacheDir, nil
+}
+
+func binaryHash() (string, error) {
+	exe, err := os.Executable()
+	if err != nil {
+		return "", err
+	}
+	return hashFile(exe)
+}
+
+func hashFile(path string) (string, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return "", err
+	}
+	defer f.Close()
+	h := fnv.New64a()
+	_, err = io.Copy(h, f)
+	if err != nil {
+		return "", err
+	}
+	return fmt.Sprintf("%x", h.Sum64()), nil
+}
+
+// ExtractEmbeddedFiles extracts or repairs the embedded files in the cache directory.
+func extractEmbeddedFiles(cacheDir string) error {
+	matches, err := cacheMatches(cacheDir)
 	if err != nil {
 		return err
 	}
-
-	// Extract everything under runtime/ to ~/.cache/wick/tools/runtime/<platform>/
-	err = fs.WalkDir(embeddedRuntime, "runtime", func(path string, d fs.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		if d.IsDir() {
-			return nil
-		}
-
-		data, err := embeddedRuntime.ReadFile(path)
-		if err != nil {
-			return err
-		}
-
-		// path = runtime/runtime-linux-amd64/lib/libwick_runtime.a
-		// rel  = linux_amd64/lib/libwick_runtime.a
-		rel := strings.TrimPrefix(path, "runtime/runtime-")
-		rel = strings.ReplaceAll(rel, "-", "_")
-		outPath := filepath.Join(dir, "runtime", rel)
-
-		if err := os.MkdirAll(filepath.Dir(outPath), 0755); err != nil {
-			return err
-		}
-		return os.WriteFile(outPath, data, 0644)
-	})
+	if matches {
+		return nil
+	}
+	parent := filepath.Dir(cacheDir)
+	if err := os.MkdirAll(parent, 0755); err != nil {
+		return err
+	}
+	tmp, err := os.MkdirTemp(parent, "tools-tmp-*")
 	if err != nil {
 		return err
 	}
+	defer os.RemoveAll(tmp)
 
-	// Extract everything under std/ to ~/.cache/wick/tools/std/<platform>/
-	err = fs.WalkDir(embeddedStdlib, "std", func(path string, d fs.DirEntry, err error) error {
+	// The embed paths include the directory name, so the runtime files live at
+	// "runtime/runtime-linux-amd64/...". fs.Sub gives us a view rooted at that
+	// subdirectory, so only its contents are copied.
+	for _, dir := range embeddedRuntimeDirs {
+		platform := strings.ReplaceAll(strings.TrimPrefix(dir, "runtime-"), "-", "_")
+		src, err := fs.Sub(embeddedRuntime, "runtime/"+dir)
 		if err != nil {
 			return err
 		}
-		if d.IsDir() {
-			return nil
-		}
-
-		data, err := embeddedStdlib.ReadFile(path)
-		if err != nil {
+		if err := copyFS(src, filepath.Join(tmp, "runtime", platform)); err != nil {
 			return err
 		}
-
-		// path = std/linux_amd64/std/fmt/fmt.wk
-		// rel  = linux_amd64/std/fmt/fmt.wk
-		rel := strings.TrimPrefix(path, "std/")
-		outPath := filepath.Join(dir, "std", rel)
-
-		if err := os.MkdirAll(filepath.Dir(outPath), 0755); err != nil {
-			return err
-		}
-		return os.WriteFile(outPath, data, 0644)
-	})
-	if err != nil {
-		return err
 	}
 
+	for _, efs := range []embed.FS{embeddedLibc, embeddedStdlib} {
+		if err := copyFS(efs, tmp); err != nil {
+			return err
+		}
+	}
+
+	if err := replaceCache(tmp, cacheDir); err != nil {
+		return fmt.Errorf("failed to move tools into cache: %w", err)
+	}
 	return nil
+}
+
+func cacheMatches(cacheDir string) (bool, error) {
+	info, err := os.Stat(cacheDir)
+	if os.IsNotExist(err) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	if !info.IsDir() {
+		return false, nil
+	}
+
+	actual := make(map[string]bool)
+	err = filepath.WalkDir(cacheDir, func(path string, entry fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if path == cacheDir || entry.IsDir() {
+			return nil
+		}
+		relative, err := filepath.Rel(cacheDir, path)
+		if err != nil {
+			return err
+		}
+		actual[filepath.ToSlash(relative)] = entry.Type().IsRegular()
+		return nil
+	})
+	if err != nil {
+		return false, err
+	}
+
+	expected := make(map[string]struct{})
+	matches := true
+	checkFS := func(src fs.FS, dest string) error {
+		return fs.WalkDir(src, ".", func(path string, entry fs.DirEntry, err error) error {
+			if err != nil || entry.IsDir() {
+				return err
+			}
+
+			relative := filepath.ToSlash(filepath.Join(dest, filepath.FromSlash(path)))
+			expected[relative] = struct{}{}
+			if !actual[relative] {
+				matches = false
+				return nil
+			}
+
+			want, err := fs.ReadFile(src, path)
+			if err != nil {
+				return err
+			}
+			got, err := os.ReadFile(filepath.Join(cacheDir, filepath.FromSlash(relative)))
+			if err != nil {
+				if os.IsNotExist(err) {
+					matches = false
+					return nil
+				}
+				return err
+			}
+			if !bytes.Equal(got, want) {
+				matches = false
+			}
+			return nil
+		})
+	}
+
+	for _, dir := range embeddedRuntimeDirs {
+		platform := strings.ReplaceAll(strings.TrimPrefix(dir, "runtime-"), "-", "_")
+		src, err := fs.Sub(embeddedRuntime, "runtime/"+dir)
+		if err != nil {
+			return false, err
+		}
+		if err := checkFS(src, filepath.Join("runtime", platform)); err != nil {
+			return false, err
+		}
+	}
+	for _, efs := range []embed.FS{embeddedLibc, embeddedStdlib} {
+		if err := checkFS(efs, "."); err != nil {
+			return false, err
+		}
+	}
+
+	if len(actual) != len(expected) {
+		matches = false
+	}
+	return matches, nil
+}
+
+func replaceCache(tmp, cacheDir string) error {
+	parent := filepath.Dir(cacheDir)
+	backup, err := os.MkdirTemp(parent, "tools-old-*")
+	if err != nil {
+		return err
+	}
+	if err := os.Remove(backup); err != nil {
+		return err
+	}
+
+	if err := os.Rename(cacheDir, backup); err != nil {
+		if os.IsNotExist(err) {
+			installErr := os.Rename(tmp, cacheDir)
+			if installErr == nil {
+				return nil
+			}
+			matches, checkErr := cacheMatches(cacheDir)
+			if checkErr != nil {
+				return fmt.Errorf("cache installation failed (%v), and checking the concurrent cache failed: %w", installErr, checkErr)
+			}
+			if matches {
+				return nil
+			}
+			return installErr
+		}
+		return err
+	}
+
+	if err := os.Rename(tmp, cacheDir); err != nil {
+		if matches, checkErr := cacheMatches(cacheDir); checkErr == nil && matches {
+			if cleanupErr := os.RemoveAll(backup); cleanupErr != nil {
+				return cleanupErr
+			}
+			return nil
+		}
+		if restoreErr := os.Rename(backup, cacheDir); restoreErr != nil {
+			return fmt.Errorf("cache replacement failed (%v), and restoring the previous cache failed: %w", err, restoreErr)
+		}
+		return err
+	}
+
+	return os.RemoveAll(backup)
+}
+
+// evictCache prunes least-recently-used inactive generations toward the configured
+// limit. Generations in use by another process are skipped.
+func evictCache(root, currentGeneration string) error {
+	entries, err := os.ReadDir(root)
+	if err != nil {
+		return err
+	}
+
+	type generation struct {
+		path    string
+		name    string
+		modTime time.Time
+	}
+	generations := make([]generation, 0, len(entries))
+	for _, entry := range entries {
+		if !entry.IsDir() || entry.Name() == ".locks" {
+			continue
+		}
+		path := filepath.Join(root, entry.Name())
+		toolsInfo, err := os.Stat(filepath.Join(path, "tools"))
+		if os.IsNotExist(err) || (err == nil && !toolsInfo.IsDir()) {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		info, err := entry.Info()
+		if os.IsNotExist(err) {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		generations = append(generations, generation{
+			path:    path,
+			name:    entry.Name(),
+			modTime: info.ModTime(),
+		})
+	}
+	if len(generations) <= maxCacheGenerations {
+		return nil
+	}
+
+	sort.Slice(generations, func(i, j int) bool {
+		return generations[i].modTime.Before(generations[j].modTime)
+	})
+	lockDir := filepath.Join(root, ".locks")
+	if err := os.MkdirAll(lockDir, 0700); err != nil {
+		return err
+	}
+	remaining := len(generations)
+	for _, candidate := range generations {
+		if remaining <= maxCacheGenerations {
+			break
+		}
+		if candidate.path == currentGeneration {
+			continue
+		}
+		lock, acquired, err := acquireCacheFileLock(
+			filepath.Join(lockDir, candidate.name+".lock"), true, true,
+		)
+		if err != nil {
+			return err
+		}
+		if !acquired {
+			continue
+		}
+		removeErr := os.RemoveAll(candidate.path)
+		unlockErr := lock.Close()
+		if removeErr != nil {
+			return removeErr
+		}
+		if unlockErr != nil {
+			return unlockErr
+		}
+		remaining--
+	}
+	return nil
+}
+
+// copyFS copies every file in src into dst, preserving relative paths.
+func copyFS(src fs.FS, dst string) error {
+	return fs.WalkDir(src, ".", func(path string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		data, err := fs.ReadFile(src, path)
+		if err != nil {
+			return err
+		}
+		dest := filepath.Join(dst, path)
+		if err := os.MkdirAll(filepath.Dir(dest), 0755); err != nil {
+			return err
+		}
+		return os.WriteFile(dest, data, 0644)
+	})
 }
