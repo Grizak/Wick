@@ -5,8 +5,10 @@ on:
     paths:
       - "runtime/**"
       - ".github/workflows/build-runtime.yml"
-    branches:
-      - "**"
+    branches-ignore:
+      - "master"
+      - "pages-pre-push"
+      - "gh-pages"
   workflow_dispatch:
 
 permissions:
