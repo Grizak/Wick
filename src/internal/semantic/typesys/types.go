@@ -304,7 +304,15 @@ func (tc *TypeChecker) InferType(expr *ast.NodeExpression) types.Type {
 			return &FunctionType{ParamTypes: paramTypes, ReturnType: typeStr, Defaults: defaults}
 		} else {
 			retType := tc.ParseTypeString(*expr.FuncDecl.ReturnType)
-			return &FunctionType{ParamTypes: paramTypes, ReturnType: retType, Defaults: defaults}
+			if retType == nil {
+				return nil
+			}
+			return &FunctionType{
+				ParamTypes: paramTypes,
+				ReturnType: retType,
+				Defaults:   defaults,
+			}
+
 		}
 	}
 	if expr.FuncCall != nil {
