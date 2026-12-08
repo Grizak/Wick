@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+## [v5.1.5] - 2026-12-8
+
+- Bugfix for nil pointer dereference in types.go
+
 ## [v5.1.4] - 2026-12-7
 
 - Bugfix for panic
