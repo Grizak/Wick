@@ -298,7 +298,7 @@ jobs:
           # clang also needs its resource dir + symlinks to work as a driver
           # keep the versioned symlinks so `clang --version` works the same
           ls -lh "$OUT/"
-          chmod +x "$OUT/clang" "$OUT/clang++"" "$OUT/ld.lld" || true
+          chmod +x "$OUT/clang" "$OUT/clang++" "$OUT/ld.lld" || true
           llvm-project/build/bin/llvm-strip "$OUT/clang" "$OUT/clang++" "$OUT/ld.lld"
           file "$OUT/clang" "$OUT/ld.lld"
           ldd "$OUT/clang" || echo "clang: static (no ldd output)"
