@@ -210,25 +210,33 @@ jobs:
           cd llvm-project
 
           cmake -S llvm -B build \
-            -G Ninja \
-            -DCMAKE_BUILD_TYPE=MinSizeRel \
-            -DCMAKE_C_COMPILER="$MUSL_CC" \
-            -DCMAKE_CXX_COMPILER="$MUSL_CXX" \
-            -DLLVM_HOST_TRIPLE="${{ matrix.musl_target }}" \
-            -DLLVM_BUILD_TOOLS=OFF \
-            -DLLVM_TARGETS_TO_BUILD="X86;AArch64" \
-            -DLLVM_ENABLE_PROJECTS="clang;lld" \
-            -DLIBCLANG_BUILD_STATIC=ON \
-            -DBUILD_SHARED_LIBS=OFF \
-            -DLLVM_ENABLE_TERMINFO=OFF \
-            -DLLVM_ENABLE_ZLIB=OFF \
-            -DLLVM_ENABLE_ZSTD=OFF \
-            -DCMAKE_C_FLAGS="-ffunction-sections -fdata-sections" \
-            -DCMAKE_CXX_FLAGS="-ffunction-sections -fdata-sections" \
-            -DCMAKE_EXE_LINKER_FLAGS="-static -Wl,--gc-sections"
+                -G Ninja \
+                -DCMAKE_BUILD_TYPE=MinSizeRel \
+                -DCMAKE_C_COMPILER="$MUSL_CC" \
+                -DCMAKE_CXX_COMPILER="$MUSL_CXX" \
+                -DLLVM_HOST_TRIPLE="${{ matrix.musl_target }}" \
+                -DLLVM_BUILD_TOOLS=OFF \
+                -DLLVM_TARGETS_TO_BUILD="X86;AArch64" \
+                -DLLVM_ENABLE_PROJECTS="clang;lld" \
+                -DLLVM_ENABLE_RUNTIMES="compiler-rt" \
+                -DCOMPILER_RT_BUILD_BUILTINS=ON \
+                -DCOMPILER_RT_BUILD_SANITIZERS=OFF \
+                -DCOMPILER_RT_BUILD_XRAY=OFF \
+                -DCOMPILER_RT_BUILD_LIBFUZZER=OFF \
+                -DCOMPILER_RT_BUILD_PROFILE=OFF \
+                -DCOMPILER_RT_BUILD_MEMPROF=OFF \
+                -DCOMPILER_RT_BUILD_ORC=OFF \
+                -DLIBCLANG_BUILD_STATIC=ON \
+                -DBUILD_SHARED_LIBS=OFF \
+                -DLLVM_ENABLE_TERMINFO=OFF \
+                -DLLVM_ENABLE_ZLIB=OFF \
+                -DLLVM_ENABLE_ZSTD=OFF \
+                -DCMAKE_C_FLAGS="-ffunction-sections -fdata-sections" \
+                -DCMAKE_CXX_FLAGS="-ffunction-sections -fdata-sections" \
+                -DCMAKE_EXE_LINKER_FLAGS="-static -Wl,--gc-sections"
 
           ninja -C build LLVMExecutionEngine LLVMInterpreter LLVMRuntimeDyld LLVMMCJIT \
-            clang-libraries libclang_static clang lld
+            clang-libraries libclang_static clang lld compiler-rt
 
       - name: Build LLVM libraries and lld (macOS)
         if: runner.os == 'macOS'
@@ -298,6 +306,12 @@ jobs:
           # Copy resource dir - clang needs this to compile anything
           mkdir -p "toolchains/clang/${{ matrix.platform }}/lib/clang"
           cp -R llvm-project/build/lib/clang/20 "toolchains/clang/${{ matrix.platform }}/lib/clang/"
+          # compiler-rt builtins live in the resource dir
+          # build/lib/clang/20/lib/linux/libclang_rt.builtins-aarch64.a
+          # build/lib/clang/20/lib/linux/libclang_rt.builtins-x86_64.a
+          ls -lh llvm-project/build/lib/clang/20/lib/linux/
+          cp llvm-project/build/lib/clang/20/lib/linux/libclang_rt.builtins-*.a \
+            "toolchains/clang/${{ matrix.platform }}/lib/clang/20/lib/linux/" || true
           chmod +x "$OUT/clang" "$OUT/clang++" "$OUT/ld.lld" || true
           strip "$OUT/clang" "$OUT/clang++" "$OUT/ld.lld"
           file "$OUT/clang" "$OUT/ld.lld"
@@ -305,6 +319,11 @@ jobs:
           "$OUT/clang" --version
           "$OUT/ld.lld" --version
           ls -lh "$OUT/"
+
+          echo 'int main(){ __int128 a = 1; __int128 b = 2; return (int)(a / b); }' > /tmp/test-builtin.c
+          "$OUT/clang" -fuse-ld=lld /tmp/test-builtin.c -o /tmp/test-builtin -static
+          /tmp/test-builtin; echo "exit code: $?"
+          ldd /tmp/test-builtin || echo "test-builtin: static (no ldd output)"
 
       - name: Copy static LLVM libraries
         run: |
