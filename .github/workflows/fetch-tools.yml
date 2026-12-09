@@ -357,6 +357,11 @@ jobs:
             grep -m1 "targets:" "$OUT/libSystem.tbd" || true
           done
 
+      - name: Fix permissions and strip binaries
+        run: |
+          chmod +x toolchains/clang/*/bin/clang toolchains/clang/*/bin/clang++ toolchains/clang/*/bin/ld.lld || true
+          llvm-project/build/bin/llvm-strip "$OUT/clang" "$OUT/clang++" "$OUT/ld.lld"
+
       - name: Verify outputs
         run: |
           set -euo pipefail
