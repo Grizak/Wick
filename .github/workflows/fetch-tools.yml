@@ -28,15 +28,18 @@ jobs:
             musl_target: x86_64-linux-musl
             lld_binary: ld.lld
             artifact_name: linux-amd64-tools
+            arch: x86_64
           - os: ubuntu-24.04-arm
             platform: linux_arm64
             musl_target: aarch64-linux-musl
             lld_binary: ld.lld
             artifact_name: linux-arm64-tools
+            arch: aarch64
           - os: macos-15
             platform: darwin_arm64
             lld_binary: ld64.lld
             artifact_name: darwin-arm64-tools
+            arch: arm64
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v6
@@ -221,14 +224,6 @@ jobs:
                 -DLLVM_BUILD_TOOLS=OFF \
                 -DLLVM_TARGETS_TO_BUILD="X86;AArch64" \
                 -DLLVM_ENABLE_PROJECTS="clang;lld" \
-                -DLLVM_ENABLE_RUNTIMES="compiler-rt" \
-                -DCOMPILER_RT_BUILD_BUILTINS=ON \
-                -DCOMPILER_RT_BUILD_SANITIZERS=OFF \
-                -DCOMPILER_RT_BUILD_XRAY=OFF \
-                -DCOMPILER_RT_BUILD_LIBFUZZER=OFF \
-                -DCOMPILER_RT_BUILD_PROFILE=OFF \
-                -DCOMPILER_RT_BUILD_MEMPROF=OFF \
-                -DCOMPILER_RT_BUILD_ORC=OFF \
                 -DLIBCLANG_BUILD_STATIC=ON \
                 -DBUILD_SHARED_LIBS=OFF \
                 -DLLVM_ENABLE_TERMINFO=OFF \
@@ -239,7 +234,32 @@ jobs:
                 -DCMAKE_EXE_LINKER_FLAGS="-static -Wl,--gc-sections"
 
           ninja -C build LLVMExecutionEngine LLVMInterpreter LLVMRuntimeDyld LLVMMCJIT \
-            clang-libraries libclang_static clang lld compiler-rt
+            clang-libraries libclang_static clang lld
+
+      - name: Build compiler-rt builtins (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          set -euo pipefail
+          cmake -S llvm-project/compiler-rt -B build-compiler-rt \
+                -G Ninja \
+                -DCMAKE_BUILD_TYPE=MinSizeRel \
+                -DCMAKE_C_COMPILER="$MUSL_CC" \
+                -DCMAKE_CXX_COMPILER="$MUSL_CXX" \
+                -DCMAKE_SYSTEM_NAME=Linux \
+                -DCMAKE_SYSTEM_PROCESSOR="${{ matrix.arch }}" \
+                -DCOMPILER_RT_BUILD_BUILTINS=ON \
+                -DCOMPILER_RT_BUILD_SANITIZERS=OFF \
+                -DCOMPILER_RT_BUILD_XRAY=OFF \
+                -DCOMPILER_RT_BUILD_LIBFUZZER=OFF \
+                -DCOMPILER_RT_BUILD_PROFILE=OFF \
+                -DCOMPILER_RT_BUILD_MEMPROF=OFF \
+                -DCOMPILER_RT_BUILD_ORC=OFF \
+                -DCOMPILER_RT_DEFAULT_TARGET_ONLY=ON \
+                -DCOMPILER_RT_USE_BUILTINS_LIBRARY=ON \
+                -DCMAKE_TRY_COMPILE_TARGET_TYPE=STATIC_LIBRARY \
+                -DLLVM_CONFIG_PATH="$PWD/llvm-project/build/bin/llvm-config"
+          ninja -C build-compiler-rt compiler-rt
+          find build-compiler-rt -name "libclang_rt.builtins*.a" -exec ls -lh {} \;
 
       - name: Build LLVM libraries and lld (macOS)
         if: runner.os == 'macOS'
@@ -303,26 +323,32 @@ jobs:
           set -euo pipefail
           OUT="toolchains/clang/${{ matrix.platform }}/bin"
           mkdir -p "$OUT"
-          cp llvm-project/build/bin/clang "$OUT/"
-          cp llvm-project/build/bin/clang++ "$OUT/"
-          cp llvm-project/build/bin/ld.lld "$OUT/"
+          cp "llvm-project/build/bin/clang" "$OUT/"
+          cp "llvm-project/build/bin/clang++" "$OUT/"
+          cp "llvm-project/build/bin/${{ matrix.lld_binary }}" "$OUT/"
+
           # Copy resource dir - clang needs this to compile anything
+          # Contains lib/clang/20/include/stddef.h, etc.
           mkdir -p "toolchains/clang/${{ matrix.platform }}/lib/clang"
           cp -R llvm-project/build/lib/clang/20 "toolchains/clang/${{ matrix.platform }}/lib/clang/"
+
           # compiler-rt builtins live in the resource dir
-          # build/lib/clang/20/lib/linux/libclang_rt.builtins-aarch64.a
-          # build/lib/clang/20/lib/linux/libclang_rt.builtins-x86_64.a
-          ls -lh llvm-project/build/lib/clang/20/lib/linux/
-          cp llvm-project/build/lib/clang/20/lib/linux/libclang_rt.builtins-*.a \
-            "toolchains/clang/${{ matrix.platform }}/lib/clang/20/lib/linux/" || true
-          chmod +x "$OUT/clang" "$OUT/clang++" "$OUT/ld.lld" || true
-          strip "$OUT/clang" "$OUT/clang++" "$OUT/ld.lld"
-          file "$OUT/clang" "$OUT/ld.lld"
+          # from the standalone build: build-compiler-rt/lib/linux/libclang_rt.builtins-*.a
+          # NOT from llvm-project/build/ anymore - that path doesn't exist without LLVM_ENABLE_RUNTIMES
+          DEST="toolchains/clang/${{ matrix.platform }}/lib/clang/20/lib/linux"
+          mkdir -p "$DEST"
+          find build-compiler-rt -name "libclang_rt.builtins*.a" -exec cp -v {} "$DEST/" \;
+          ls -lh "$DEST/"
+
+          chmod +x "$OUT/clang" "$OUT/clang++" "$OUT/${{ matrix.lld_binary }}"
+          strip "$OUT/clang" "$OUT/clang++" "$OUT/${{ matrix.lld_binary }}"
+          file "$OUT/clang" "$OUT/${{ matrix.lld_binary }}"
           ldd "$OUT/clang" || echo "clang: static (no ldd output)"
           "$OUT/clang" --version
-          "$OUT/ld.lld" --version
+          "$OUT/${{ matrix.lld_binary }}" --version
           ls -lh "$OUT/"
 
+          # Smoke test - __int128 division needs compiler-rt builtins
           echo 'int main(){ __int128 a = 1; __int128 b = 2; return (int)(a / b); }' > /tmp/test-builtin.c
           "$OUT/clang" -fuse-ld=lld /tmp/test-builtin.c -o /tmp/test-builtin -static
           /tmp/test-builtin; echo "exit code: $?"
@@ -390,7 +416,7 @@ jobs:
 
           if [ "${{ runner.os }}" = "Linux" ]; then
             test -x "toolchains/clang/${{ matrix.platform }}/bin/clang" || { echo "Missing clang binary"; exit 1; }
-            test -x "toolchains/clang/${{ matrix.platform }}/bin/ld.lld" || { echo "Missing ld.lld binary"; exit 1; }
+            test -x "toolchains/clang/${{ matrix.platform }}/bin/${{ matrix.lld_binary }}" || { echo "Missing ${{ matrix.lld_binary }} binary"; exit 1; }
           fi
 
       - name: Package clang toolchain (Linux)
