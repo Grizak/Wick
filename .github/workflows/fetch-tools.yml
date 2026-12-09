@@ -298,6 +298,8 @@ jobs:
           # clang also needs its resource dir + symlinks to work as a driver
           # keep the versioned symlinks so `clang --version` works the same
           ls -lh "$OUT/"
+          chmod +x "$OUT/clang" "$OUT/clang++"" "$OUT/ld.lld" || true
+          llvm-project/build/bin/llvm-strip "$OUT/clang" "$OUT/clang++" "$OUT/ld.lld"
           file "$OUT/clang" "$OUT/ld.lld"
           ldd "$OUT/clang" || echo "clang: static (no ldd output)"
           "$OUT/clang" --version
@@ -356,11 +358,6 @@ jobs:
             ls -lh "$OUT/"
             grep -m1 "targets:" "$OUT/libSystem.tbd" || true
           done
-
-      - name: Fix permissions and strip binaries
-        run: |
-          chmod +x toolchains/clang/*/bin/clang toolchains/clang/*/bin/clang++ toolchains/clang/*/bin/ld.lld || true
-          llvm-project/build/bin/llvm-strip "$OUT/clang" "$OUT/clang++" "$OUT/ld.lld"
 
       - name: Verify outputs
         run: |
