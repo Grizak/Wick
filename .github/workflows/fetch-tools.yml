@@ -376,7 +376,7 @@ jobs:
         run: |
           tar -czf clang-toolchain-${{ matrix.platform }}.tar.gz \
             -C "toolchains/clang/${{ matrix.platform }}" .
-          ls -lh clang-toolchain.tar.gz
+          ls -lh clang-toolchain-${{ matrix.platform }}.tar.gz
           tar -tzvf clang-toolchain-${{ matrix.platform }}.tar.gz | head -20
 
       - uses: actions/upload-artifact@v6
