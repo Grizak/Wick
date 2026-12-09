@@ -17,6 +17,7 @@ env:
 jobs:
   fetch-unix:
     strategy:
+      fail-fast: false
       matrix:
         include:
           - os: ubuntu-24.04
@@ -381,6 +382,7 @@ jobs:
 
   fetch-windows:
     strategy:
+      fail-fast: false
       matrix:
         include:
           - os: windows-latest
