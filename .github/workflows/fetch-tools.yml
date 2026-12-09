@@ -295,15 +295,16 @@ jobs:
           cp llvm-project/build/bin/clang "$OUT/"
           cp llvm-project/build/bin/clang++ "$OUT/"
           cp llvm-project/build/bin/ld.lld "$OUT/"
-          # clang also needs its resource dir + symlinks to work as a driver
-          # keep the versioned symlinks so `clang --version` works the same
-          ls -lh "$OUT/"
+          # Copy resource dir - clang needs this to compile anything
+          mkdir -p "toolchains/clang/${{ matrix.platform }}/lib/clang"
+          cp -R llvm-project/build/lib/clang/20 "toolchains/clang/${{ matrix.platform }}/lib/clang/"
           chmod +x "$OUT/clang" "$OUT/clang++" "$OUT/ld.lld" || true
           strip "$OUT/clang" "$OUT/clang++" "$OUT/ld.lld"
           file "$OUT/clang" "$OUT/ld.lld"
           ldd "$OUT/clang" || echo "clang: static (no ldd output)"
           "$OUT/clang" --version
           "$OUT/ld.lld" --version
+          ls -lh "$OUT/"
 
       - name: Copy static LLVM libraries
         run: |
@@ -375,7 +376,7 @@ jobs:
           name: ${{ matrix.artifact_name }}
           path: |
             src/internal/llvm/toolchain/lib/${{ matrix.platform }}/
-            toolchains/clang/${{ matrix.platform }}/bin
+            toolchains/clang/${{ matrix.platform }}/
             src/internal/llvm/toolchain/libc/${{ matrix.platform }}/
             src/internal/llvm/toolchain/include/${{ matrix.platform }}/
             src/internal/llvm/toolchain/libc/darwin_amd64/
