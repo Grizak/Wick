@@ -1,4 +1,4 @@
-# Install script for directory: C:/a/Wick/Wick/llvm-project/llvm/include/llvm/Frontend/OpenMP
+# Install script for directory: D:/a/Wick/Wick/llvm-project/llvm/include/llvm/Frontend/OpenMP
 
 # Set the install prefix
 if(NOT DEFINED CMAKE_INSTALL_PREFIX)
@@ -34,12 +34,12 @@ endif()
 
 # Set path to fallback-tool for dependency-resolution.
 if(NOT DEFINED CMAKE_OBJDUMP)
-  set(CMAKE_OBJDUMP "C:/a/_temp/msys64/clangarm64/bin/llvm-objdump.exe")
+  set(CMAKE_OBJDUMP "D:/a/_temp/msys64/clangarm64/bin/llvm-objdump.exe")
 endif()
 
 string(REPLACE ";" "\n" CMAKE_INSTALL_MANIFEST_CONTENT
        "${CMAKE_INSTALL_MANIFEST_FILES}")
 if(CMAKE_INSTALL_LOCAL_ONLY)
-  file(WRITE "C:/a/Wick/Wick/llvm-project/build/include/llvm/Frontend/OpenMP/install_local_manifest.txt"
+  file(WRITE "D:/a/Wick/Wick/llvm-project/build/include/llvm/Frontend/OpenMP/install_local_manifest.txt"
      "${CMAKE_INSTALL_MANIFEST_CONTENT}")
 endif()
