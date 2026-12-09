@@ -684,7 +684,7 @@ jobs:
           tar -xzf clang-toolchain-linux_amd64.tar.gz -C toolchains/clang/linux_amd64
 
           mkdir -p toolchains/clang/linux_arm64
-          tar -xzf clang-toolchain-linux_arm64.tar.gz -C toolchain/clang/linux_arm64
+          tar -xzf clang-toolchain-linux_arm64.tar.gz -C toolchains/clang/linux_arm64
 
       - name: Commit updated tools
         run: |
