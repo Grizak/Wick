@@ -363,8 +363,8 @@ jobs:
           test -n "$(ls "$OUT"/*.a 2>/dev/null)" || { echo "No archives copied"; exit 1; }
 
           if [ "${{ runner.os }}" = "Linux" ]; then
-            test -x toolchains/clang/${{ matrix.platform }}/bin/clang" || { echo "Missing clang binary"; exit 1; }
-            test -x toolchains/clang/${{ matrix.platform }}/bin/ld.lld" || { echo "Missing ld.lld binary"; exit 1; }
+            test -x "toolchains/clang/${{ matrix.platform }}/bin/clang" || { echo "Missing clang binary"; exit 1; }
+            test -x "toolchains/clang/${{ matrix.platform }}/bin/ld.lld" || { echo "Missing ld.lld binary"; exit 1; }
           fi
 
       - uses: actions/upload-artifact@v6
