@@ -227,7 +227,7 @@ jobs:
             -DCMAKE_EXE_LINKER_FLAGS="-static -Wl,--gc-sections"
 
           ninja -C build LLVMExecutionEngine LLVMInterpreter LLVMRuntimeDyld LLVMMCJIT \
-            clang-libraries libclang_static
+            clang-libraries libclang_static clang lld
 
       - name: Build LLVM libraries and lld (macOS)
         if: runner.os == 'macOS'
@@ -284,6 +284,23 @@ jobs:
             cp -R llvm-project/build/include/llvm/. \
               "$OUT/include/$PLATFORM/llvm/"
           fi
+
+      - name: Copy clang + lld binaries (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          set -euo pipefail
+          OUT="toolchains/clang/${{ matrix.platform }}/bin"
+          mkdir -p "$OUT"
+          cp llvm-project/build/bin/clang "$OUT/"
+          cp llvm-project/build/bin/clang++ "$OUT/"
+          cp llvm-project/build/bin/ld.lld "$OUT/"
+          # clang also needs its resource dir + symlinks to work as a driver
+          # keep the versioned symlinks so `clang --version` works the same
+          ls -lh "$OUT/"
+          file "$OUT/clang" "$OUT/ld.lld"
+          ldd "$OUT/clang" || echo "clang: static (no ldd output)"
+          "$OUT/clang" --version
+          "$OUT/ld.lld" --version
 
       - name: Copy static LLVM libraries
         run: |
@@ -345,11 +362,17 @@ jobs:
           OUT=src/internal/llvm/toolchain/lib/${{ matrix.platform }}
           test -n "$(ls "$OUT"/*.a 2>/dev/null)" || { echo "No archives copied"; exit 1; }
 
+          if [ "${{ runner.os }}" = "Linux" ]; then
+            test -x toolchains/clang/${{ matrix.platform }}/bin/clang" || { echo "Missing clang binary"; exit 1; }
+            test -x toolchains/clang/${{ matrix.platform }}/bin/ld.lld" || { echo "Missing ld.lld binary"; exit 1; }
+          fi
+
       - uses: actions/upload-artifact@v6
         with:
           name: ${{ matrix.artifact_name }}
           path: |
             src/internal/llvm/toolchain/lib/${{ matrix.platform }}/
+            toolchains/clang/${{ matrix.platform }}/bin
             src/internal/llvm/toolchain/libc/${{ matrix.platform }}/
             src/internal/llvm/toolchain/include/${{ matrix.platform }}/
             src/internal/llvm/toolchain/libc/darwin_amd64/
@@ -591,12 +614,12 @@ jobs:
       - uses: actions/download-artifact@v6
         with:
           name: linux-amd64-tools
-          path: src/internal/llvm/toolchain/
+          path: .
 
       - uses: actions/download-artifact@v6
         with:
           name: linux-arm64-tools
-          path: src/internal/llvm/toolchain/
+          path: .
 
       - uses: actions/download-artifact@v6
         with:
@@ -635,7 +658,7 @@ jobs:
         run: |
           git pull --ff-only origin ${{ github.ref_name }}
 
-          git add src/internal/llvm/toolchain/ toolchains/musl/
+          git add src/internal/llvm/toolchain/ toolchains/
 
           if git diff --cached --quiet; then
             echo "No toolchain changes."
