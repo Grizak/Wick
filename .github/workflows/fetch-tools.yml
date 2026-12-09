@@ -626,7 +626,7 @@ jobs:
       - uses: actions/download-artifact@v6
         with:
           name: darwin-arm64-tools
-          path: src/internal/llvm/toolchain/
+          path: .
 
       - uses: actions/download-artifact@v6
         with:
