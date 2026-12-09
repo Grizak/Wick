@@ -371,17 +371,24 @@ jobs:
             test -x "toolchains/clang/${{ matrix.platform }}/bin/ld.lld" || { echo "Missing ld.lld binary"; exit 1; }
           fi
 
+      - name: Package clang toolchain
+        run: |
+          tar -czf clang-toolchain.tar.gz \
+            -C "toolchains/clang/${{ matrix.platform }}" .
+          ls -lh clang-toolchain.tar.gz
+          tar -tzvf clang-toolchain-${{ matrix.platform }}.tar.gz | head -20
+
       - uses: actions/upload-artifact@v6
         with:
           name: ${{ matrix.artifact_name }}
           path: |
             src/internal/llvm/toolchain/lib/${{ matrix.platform }}/
-            toolchains/clang/${{ matrix.platform }}/
             src/internal/llvm/toolchain/libc/${{ matrix.platform }}/
             src/internal/llvm/toolchain/include/${{ matrix.platform }}/
             src/internal/llvm/toolchain/libc/darwin_amd64/
             src/internal/llvm/toolchain/libc/darwin_arm64/
             src/internal/llvm/toolchain/bin/${{ matrix.platform }}/
+            clang-toolchain-${{ matrix.platform }}.tar.gz
 
   fetch-windows:
     strategy:
@@ -658,6 +665,12 @@ jobs:
 
           mkdir -p toolchains/musl/linux_arm64
           tar -xzf musl-toolchain-linux_arm64/musl-toolchain.tar.gz -C toolchains/musl/linux_arm64
+
+          mkdir -p toolchains/clang/linux_amd64
+          tar -xzf clang-toolchain-linux_amd64.tar.gz -C toolchains/clang/linux_amd64
+
+          mkdir -p toolchains/clang/linux_arm64
+          tar -xzf clang-toolchain-linux_arm64.tar.gz -C toolchain/clang/linux_arm64
 
       - name: Commit updated tools
         run: |
