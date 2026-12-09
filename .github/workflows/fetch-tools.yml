@@ -371,14 +371,16 @@ jobs:
             test -x "toolchains/clang/${{ matrix.platform }}/bin/ld.lld" || { echo "Missing ld.lld binary"; exit 1; }
           fi
 
-      - name: Package clang toolchain
+      - name: Package clang toolchain (Linux)
+        if: runner.os == 'Linux'
         run: |
-          tar -czf clang-toolchain.tar.gz \
+          tar -czf clang-toolchain-${{ matrix.platform }}.tar.gz \
             -C "toolchains/clang/${{ matrix.platform }}" .
           ls -lh clang-toolchain.tar.gz
           tar -tzvf clang-toolchain-${{ matrix.platform }}.tar.gz | head -20
 
       - uses: actions/upload-artifact@v6
+        if: runner.os == 'Linux'
         with:
           name: ${{ matrix.artifact_name }}
           path: |
@@ -389,6 +391,18 @@ jobs:
             src/internal/llvm/toolchain/libc/darwin_arm64/
             src/internal/llvm/toolchain/bin/${{ matrix.platform }}/
             clang-toolchain-${{ matrix.platform }}.tar.gz
+
+      - uses: actions/upload-artifact@v6
+        if: runner.os == 'macOS'
+        with:
+          name: ${{ matrix.artifact_name }}
+          path: |
+            src/internal/llvm/toolchain/lib/${{ matrix.platform }}/
+            src/internal/llvm/toolchain/libc/${{ matrix.platform }}/
+            src/internal/llvm/toolchain/include/${{ matrix.platform }}/
+            src/internal/llvm/toolchain/libc/darwin_amd64/
+            src/internal/llvm/toolchain/libc/darwin_arm64/
+            src/internal/llvm/toolchain/bin/${{ matrix.platform }}/
 
   fetch-windows:
     strategy:
