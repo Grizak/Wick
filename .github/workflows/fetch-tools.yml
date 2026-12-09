@@ -1,6 +1,9 @@
 name: Fetch Tools
 
 on:
+  push:
+    paths:
+      - ".github/workflows/fetch-tools.yml"
   workflow_dispatch:
 
 env:
