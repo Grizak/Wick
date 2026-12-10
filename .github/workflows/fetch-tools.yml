@@ -401,6 +401,19 @@ jobs:
             f=$(find "$SYSROOT/lib" -maxdepth 1 -name "$crt" | head -n 1)
             if [ -n "$f" ]; then cp -v "$f" "$RES/"; fi
           done
+          # Make -static the default for the shipped clang.
+          # Clang auto-loads $OUT/clang.cfg / clang++.cfg on every run,
+          # so users get a static musl binary with no flags.
+          cat > "$OUT/clang.cfg" <<EOF
+          --target=$MUSL_TRIPLE
+          -static
+          -rtlib=compiler-rt
+          -unwindlib=libunwind
+          -stdlib=libc++
+          -fuse-ld=lld
+          EOF
+          cp -v "$OUT/clang.cfg" "$OUT/clang++.cfg"
+          cat "$OUT/clang.cfg"
           # Clang does NOT search lib/linux/ for -lunwind / crtbeginS.o.
           # It searches lib/<triple>/ and $TC/lib/. Copy to all three.
           TRIPLE_DIR="$TC/lib/clang/20/lib/aarch64-unknown-linux-musl"
