@@ -416,9 +416,10 @@ jobs:
           echo "--- resource dir: $("$OUT/clang" -print-resource-dir)"
           echo "--- search dirs:"
           "$OUT/clang" --target="$MUSL_TRIPLE" -print-search-dirs || true
+          echo 'int main(void) { return 0; }' > /tmp/clang-link-test.c
           echo "--- link invocation:"
           "$OUT/clang" --target="$MUSL_TRIPLE" -### -static -fuse-ld=lld \
-            -rtlib=compiler-rt -unwindlib=libunwind -stdlib=libc++ hello.c 2>&1 || true
+            -rtlib=compiler-rt -unwindlib=libunwind -stdlib=libc++ /tmp/clang-link-test.c
           echo "--- libunwind.a locations:"
           find "$TC" -name 'libunwind.a'
           # Clang does NOT search lib/linux/ for -lunwind / crtbeginS.o.
@@ -429,7 +430,7 @@ jobs:
           cp -v "$RES"/libunwind.a "$RES"/libc++.a "$RES"/libc++abi.a "$RES"/libc.a "$RES"/libm.a "$RES"/libdl.a "$RES"/librt.a "$RES"/libpthread.a "$TC/lib/"
 
           "$OUT/clang" --target="$MUSL_TRIPLE" -### -static -fuse-ld=lld \
-            -rtlib=compiler-rt -unwindlib=libunwind -stdlib=libc++ hello.c 2>&1 \
+            -rtlib=compiler-rt -unwindlib=libunwind -stdlib=libc++ /tmp/clang-link-test.c 2>&1 \
             | grep -o -- '-L[^ "]*'
           find "$TC" -name 'libunwind.a'
 
