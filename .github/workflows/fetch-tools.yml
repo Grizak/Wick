@@ -401,6 +401,25 @@ jobs:
             f=$(find "$SYSROOT/lib" -maxdepth 1 -name "$crt" | head -n 1)
             if [ -n "$f" ]; then cp -v "$f" "$RES/"; fi
           done
+          # Clang does NOT search lib/linux/ for -lunwind / crtbeginS.o.
+          # It searches lib/<triple>/ and $TC/lib/. Copy to all three.
+          TRIPLE_DIR="$TC/lib/clang/20/lib/aarch64-unknown-linux-musl"
+          mkdir -p "$TRIPLE_DIR" "$TC/lib"
+          cp -v "$RES"/* "$TRIPLE_DIR/"
+          cp -v "$RES"/libunwind.a "$RES"/libc++.a "$RES"/libc++abi.a "$RES"/libc.a "$RES"/libm.a "$RES"/libdl.a "$RES"/librt.a "$RES"/libpthread.a "$TC/lib/" || true
+
+          # crtbeginS.o / crtendS.o don't exist in $SYSROOT — they were made
+          # in the $BOOT staging step from clang_rt.crtbegin-*.o. Copy them too.
+          for f in crtbegin.o crtbeginS.o crtbeginT.o crtend.o crtendS.o; do
+            src=$(find "$BOOT/lib/clang/20/lib/linux" "$BOOT/lib/clang/20/lib/aarch64-unknown-linux-musl" -maxdepth 1 -name "$f" | head -n 1)
+            if [ -n "$src" ]; then
+              cp -v "$src" "$RES/"
+              cp -v "$src" "$TRIPLE_DIR/"
+            else
+              echo "WARNING: $f not in BOOT resource dir"
+            fi
+          done
+          ls -lh "$RES/" "$TRIPLE_DIR/" "$TC/lib/"
           chmod +x "$OUT/clang" "$OUT/clang++" "$OUT/${{ matrix.lld_binary }}"
           strip "$OUT/clang" "$OUT/clang++" "$OUT/${{ matrix.lld_binary }}"
           file "$OUT/clang"
