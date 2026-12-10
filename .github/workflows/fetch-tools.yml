@@ -233,6 +233,31 @@ jobs:
           ls -lh "$RES/"
           ls -lh "$BOOT/lib/clang/20/lib/aarch64-unknown-linux-musl/"
 
+          set -euo pipefail
+          echo "=== ostream ==="
+          cat "$SYSROOT/include/c++/v1/ostream"
+          echo ""
+          echo "=== iostream ==="
+          cat "$SYSROOT/include/c++/v1/iostream"
+          echo ""
+          echo "=== __config_site (transitive) ==="
+          grep -n "REMOVE_TRANSITIVE\|TRANSITIVE\|STD_VER" "$SYSROOT/include/c++/v1/__config_site" || echo "no match in __config_site"
+          echo ""
+          echo "=== basic_ostream.h head ==="
+          head -n 80 "$SYSROOT/include/c++/v1/__ostream/basic_ostream.h"
+          echo ""
+          echo "=== minimal repro ==="
+          cat > /tmp/t.cpp <<'EOF'
+          #include <ostream>
+          int main(){ std::ostream* p = nullptr; (void)p->tellp(); }
+          EOF
+          "$BOOT/bin/clang++" --target=$MUSL_TRIPLE --sysroot=$SYSROOT -stdlib=libc++ -nostdinc++ -I$SYSROOT/include/c++/v1 -std=c++17 -c /tmp/t.cpp -o /tmp/t.o && echo "REPRO: ostream works" || echo "REPRO: ostream BROKEN"
+          cat > /tmp/t2.cpp <<'EOF'
+          #include <iostream>
+          int main(){ std::cout << "hi"; }
+          EOF
+          "$BOOT/bin/clang++" --target=$MUSL_TRIPLE --sysroot=$SYSROOT -stdlib=libc++ -nostdinc++ -I$SYSROOT/include/c++/v1 -std=c++17 -c /tmp/t2.cpp -o /tmp/t2.o && echo "REPRO: iostream works" || echo "REPRO: iostream BROKEN"
+
       - name: Build clang, lld, LLVM libraries (Linux)
         if: runner.os == 'Linux'
         run: |
@@ -480,7 +505,7 @@ jobs:
         uses: msys2/setup-msys2@v2
         with:
           msystem: ${{ matrix.msystem }}
-          update: false
+          update: true
           install: ${{ matrix.msys_packages }}
 
       - name: Join tailnet
