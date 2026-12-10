@@ -243,6 +243,49 @@ jobs:
           ls -lh "$RES/"
           ls -lh "$BOOT/lib/clang/20/lib/aarch64-unknown-linux-musl/"
 
+      - name: Build __cxa_thread_atexit_impl
+        run: |
+          set -euo pipefail
+
+          # musl 1.2.5's libc.a doesn't export __cxa_thread_atexit_impl in a way
+          # ld.lld finds it when linking statically, but libc++abi.a needs it.
+          # Provide it: pthread_key_create with a destructor that runs thread-local dtors.
+          cat > /tmp/cxa_thread_atexit_impl.c <<'EOF'
+          #include <pthread.h>
+          #include <stdlib.h>
+
+          struct node { void (*func)(void*); void *obj; void *dso; struct node *next; };
+          static pthread_key_t key;
+          static pthread_once_t once = PTHREAD_ONCE_INIT;
+
+          static void run_dtors(void *p) {
+            struct node *n = p;
+            // Run in reverse order, like __cxa_atexit
+            // Simple version: run all, free list. Good enough for clang/lld.
+            while (n) {
+              struct node *next = n->next;
+              n->func(n->obj);
+              free(n);
+              n = next;
+            }
+          }
+          static void make_key(void) { pthread_key_create(&key, run_dtors); }
+
+          int __cxa_thread_atexit_impl(void (*func)(void*), void *obj, void *dso) {
+            pthread_once(&once, make_key);
+            struct node *n = malloc(sizeof(*n));
+            if (!n) return -1;
+            n->func = func; n->obj = obj; n->dso = dso;
+            n->next = pthread_getspecific(key);
+            pthread_setspecific(key, n);
+            return 0;
+          }
+          EOF
+
+          "$BOOT/bin/clang" --target=$MUSL_TRIPLE --sysroot=$SYSROOT -c /tmp/cxa_thread_atexit_impl.c -o /tmp/cxa_thread_atexit_impl.o
+          "$BOOT/bin/llvm-ar" rcs "$SYSROOT/lib/libcxa_thread_atexit_impl.a" /tmp/cxa_thread_atexit_impl.o
+          ls -lh "$SYSROOT/lib/libcxa_thread_atexit_impl.a"
+
       - name: Build clang, lld, LLVM libraries (Linux)
         if: runner.os == 'Linux'
         run: |
@@ -274,7 +317,7 @@ jobs:
                 -DLIBCLANG_BUILD_STATIC=ON \
                 -DCMAKE_C_FLAGS="--target=$MUSL_TRIPLE --sysroot=$SYSROOT -rtlib=compiler-rt -ffunction-sections -fdata-sections" \
                 -DCMAKE_CXX_FLAGS="--target=$MUSL_TRIPLE --sysroot=$SYSROOT -rtlib=compiler-rt -unwindlib=libunwind -stdlib=libc++ -nostdinc++ -I$SYSROOT/include/c++/v1 -include iostream -ffunction-sections -fdata-sections" \
-                -DCMAKE_EXE_LINKER_FLAGS="-static -fuse-ld=lld -L$SYSROOT/lib -lc++abi -lunwind -Wl,--gc-sections" \
+                -DCMAKE_EXE_LINKER_FLAGS="-static -fuse-ld=lld -L$SYSROOT/lib -lc++abi -lunwind lcxa_thread_atexit_impl -Wl,--gc-sections" \
                 -DCMAKE_SHARED_LINKER_FLAGS=" -fuse-ld=lld -Wl,--gc-sections" \
                 -DCMAKE_MODULE_LINKER_FLAGS="-fuse-ld=lld -Wl,--gc-sections"
           ninja -C build clang lld clang-libraries libclang_static \
