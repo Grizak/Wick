@@ -413,6 +413,14 @@ jobs:
           EOF
           cp -v "$OUT/clang.cfg" "$OUT/clang++.cfg"
           cat "$OUT/clang.cfg"
+          echo "--- resource dir: $("$OUT/clang" -print-resource-dir)"
+          echo "--- search dirs:"
+          "$OUT/clang" --target="$MUSL_TRIPLE" -print-search-dirs || true
+          echo "--- link invocation:"
+          "$OUT/clang" --target="$MUSL_TRIPLE" -### -static -fuse-ld=lld \
+            -rtlib=compiler-rt -unwindlib=libunwind -stdlib=libc++ hello.c 2>&1 || true
+          echo "--- libunwind.a locations:"
+          find "$TC" -name 'libunwind.a'
           # Clang does NOT search lib/linux/ for -lunwind / crtbeginS.o.
           # It searches lib/<triple>/ and $TC/lib/. Copy to all three.
           TRIPLE_DIR="$TC/lib/clang/20/lib/${{ matrix.musl_triple }}"
