@@ -217,6 +217,7 @@ jobs:
                 -DCLANG_DEFAULT_UNWINDLIB=libunwind \
                 -DCLANG_DEFAULT_CXX_STDLIB=libc++ \
                 -DCLANG_DEFAULT_LINKER=lld \
+                -DLLVM_ENABLE_LIBCXX=ON \
                 -DLLVM_TARGETS_TO_BUILD="X86;AArch64" \
                 -DLLVM_BUILD_TOOLS=OFF \
                 -DLLVM_INCLUDE_TESTS=OFF \
@@ -228,8 +229,8 @@ jobs:
                 -DBUILD_SHARED_LIBS=OFF \
                 -DLIBCLANG_BUILD_STATIC=ON \
                 -DCMAKE_C_FLAGS="--target=$MUSL_TRIPLE --sysroot=$SYSROOT -rtlib=compiler-rt -ffunction-sections -fdata-sections" \
-                -DCMAKE_CXX_FLAGS="--target=$MUSL_TRIPLE --sysroot=$SYSROOT -rtlib=compiler-rt -unwindlib=libunwind -stdlib=libc++ -I$SYSROOT/include/$MUSL_TRIPLE/c++/v1 -ffunction-sections -fdata-sections" \
-                -DCMAKE_EXE_LINKER_FLAGS="-static -L$SYSROOT/lib/$MUSL_TRIPLE -L$SYSROOT/lib -Wl,--gc-sections" \
+                -DCMAKE_CXX_FLAGS="--target=$MUSL_TRIPLE --sysroot=$SYSROOT -rtlib=compiler-rt -unwindlib=libunwind -stdlib=libc++ -nostdinc++ -I$SYSROOT/include/c++/v1 -ffunction-sections -fdata-sections" \
+                -DCMAKE_EXE_LINKER_FLAGS="-static -L$SYSROOT/lib -Wl,--gc-sections" \
                 -DCMAKE_SHARED_LINKER_FLAGS="-static"
           ninja -C build clang lld clang-libraries libclang_static \
             LLVMExecutionEngine LLVMInterpreter LLVMRuntimeDyld LLVMMCJIT
