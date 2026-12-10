@@ -197,8 +197,10 @@ jobs:
                 -DLIBCXX_EXTRA_SITE_DEFINES="_LIBCPP_PROVIDES_DEFAULT_RUNE_TABLE" \
                 -DLIBCXX_ENABLE_TRANSITIVE_INCLUDES=ON \
                 -DLIBCXX_ENABLE_LOCALIZATION=ON \
+                -DLIBCXX_HAS_MUSL_LIBC=ON \
                 -DLIBCXX_ENABLE_FILESYSTEM=ON \
-                -DLIBCXX_ENABLE_RANDOM=ON
+                -DLIBCXX_ENABLE_RANDOM=ON \
+                -DLIBCXX_ENABLE_MONOTONIC_CLOCK=ON
           ninja -C build-rt
           ninja -C build-rt install
 
@@ -247,11 +249,11 @@ jobs:
 
           echo ""
           echo "=== 2. Include tree: which headers are actually pulled in? ==="
-          "$BOOT/bin/clang++" --target=$MUSL_TRIPLE --sysroot=$SYSROOT -stdlib=libc++ -nostdinc++ -I$SYSROOT/include/c++/v1 -std=c++17 -H -c /tmp/t.cpp -o /tmp/t.o 2>&1 | head -n 100
+          "$BOOT/bin/clang++" --target=$MUSL_TRIPLE --sysroot=$SYSROOT -stdlib=libc++ -nostdinc++ -I$SYSROOT/include/c++/v1 -std=c++17 -H -c /tmp/t.cpp -o /tmp/t.o 2>&1 | head -n 100 || true
 
           echo ""
           echo "=== 3. Preprocessed output: is basic_ostream defined or only declared? ==="
-          "$BOOT/bin/clang++" --target=$MUSL_TRIPLE --sysroot=$SYSROOT -stdlib=libc++ -nostdinc++ -I$SYSROOT/include/c++/v1 -std=c++17 -E /tmp/t.cpp | grep -n "class.*basic_ostream\|basic_ostream.*basic_ios" | head -n 20
+          "$BOOT/bin/clang++" --target=$MUSL_TRIPLE --sysroot=$SYSROOT -stdlib=libc++ -nostdinc++ -I$SYSROOT/include/c++/v1 -std=c++17 -E /tmp/t.cpp | grep -n "class.*basic_ostream\|basic_ostream.*basic_ios" | head -n 20 || true
 
           echo ""
           echo "=== 4. What is _LIBCPP_STD_VER and is _LIBCPP_OSTREAM already defined? ==="
