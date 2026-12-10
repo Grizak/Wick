@@ -260,7 +260,7 @@ jobs:
                 -DBUILD_SHARED_LIBS=OFF \
                 -DLIBCLANG_BUILD_STATIC=ON \
                 -DCMAKE_C_FLAGS="--target=$MUSL_TRIPLE --sysroot=$SYSROOT -rtlib=compiler-rt -ffunction-sections -fdata-sections" \
-                -DCMAKE_CXX_FLAGS="--target=$MUSL_TRIPLE --sysroot=$SYSROOT -rtlib=compiler-rt -unwindlib=libunwind -stdlib=libc++ -nostdinc++ -I$SYSROOT/include/c++/v1 -include __ostream/basic_ostream.h -ffunction-sections -fdata-sections" \
+                -DCMAKE_CXX_FLAGS="--target=$MUSL_TRIPLE --sysroot=$SYSROOT -rtlib=compiler-rt -unwindlib=libunwind -stdlib=libc++ -nostdinc++ -I$SYSROOT/include/c++/v1 -include iostream -ffunction-sections -fdata-sections" \
                 -DCMAKE_EXE_LINKER_FLAGS="-static -L$SYSROOT/lib -Wl,--gc-sections" \
                 -DCMAKE_SHARED_LINKER_FLAGS="-static"
           ninja -C build clang lld clang-libraries libclang_static \
