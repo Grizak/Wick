@@ -378,7 +378,9 @@ jobs:
           TC="toolchains/clang/${{ matrix.platform }}"
           OUT="$TC/bin"
           mkdir -p "$OUT"
-          cp "build/bin/clang" "build/bin/clang++" "build/bin/${{ matrix.lld_binary }}" "$OUT/"
+          cp "build/bin/clang" "$OUT/clang.real"
+          cp "build/bin/clang++" "$OUT/clang++.real"
+          cp "build/bin/${{ matrix.lld_binary }}" "$OUT/"
           # Resource dir: stddef.h etc. from the stage 2 build
           mkdir -p "$TC/lib/clang"
           cp -R build/lib/clang/20 "$TC/lib/clang/"
@@ -400,9 +402,8 @@ jobs:
             f=$(find "$SYSROOT/lib" -maxdepth 1 -name "$crt" | head -n 1)
             if [ -n "$f" ]; then cp -v "$f" "$RES/"; fi
           done
-          # Make -static the default for the shipped clang.
-          # Clang auto-loads $OUT/clang.cfg / clang++.cfg on every run,
-          # so users get a static musl binary with no flags.
+          # Make -static the default and load the toolchain's library directory
+          # relative to the extracted binaries.
           cat > "$OUT/clang.cfg" <<EOF
           --target=$MUSL_TRIPLE
           -static
@@ -412,6 +413,21 @@ jobs:
           -fuse-ld=lld
           EOF
           cp -v "$OUT/clang.cfg" "$OUT/clang++.cfg"
+          cat > "$OUT/clang" <<'EOF'
+          #!/bin/sh
+          set -eu
+          DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+          exec "$DIR/clang.real" --config="$DIR/clang.cfg" \
+            -L"$DIR/../lib/clang/20/lib/linux" "$@"
+          EOF
+          cat > "$OUT/clang++" <<'EOF'
+          #!/bin/sh
+          set -eu
+          DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+          exec "$DIR/clang++.real" --config="$DIR/clang++.cfg" \
+            -L"$DIR/../lib/clang/20/lib/linux" "$@"
+          EOF
+          chmod +x "$OUT/clang" "$OUT/clang++"
           cat "$OUT/clang.cfg"
           echo "--- resource dir: $("$OUT/clang" -print-resource-dir)"
           echo "--- search dirs:"
@@ -422,8 +438,8 @@ jobs:
             -rtlib=compiler-rt -unwindlib=libunwind -stdlib=libc++ /tmp/clang-link-test.c
           echo "--- libunwind.a locations:"
           find "$TC" -name 'libunwind.a'
-          # Clang does NOT search lib/linux/ for -lunwind / crtbeginS.o.
-          # It searches lib/<triple>/ and $TC/lib/. Copy to all three.
+          # Mirror runtimes into the target-specific and top-level toolchain
+          # directories too; the wrappers add RES as an explicit linker path.
           TRIPLE_DIR="$TC/lib/clang/20/lib/${{ matrix.musl_triple }}"
           mkdir -p "$TRIPLE_DIR" "$TC/lib"
           cp -v "$RES"/* "$TRIPLE_DIR/"
@@ -446,9 +462,10 @@ jobs:
             fi
           done
           ls -lh "$RES/" "$TRIPLE_DIR/" "$TC/lib/"
-          chmod +x "$OUT/clang" "$OUT/clang++" "$OUT/${{ matrix.lld_binary }}"
-          strip "$OUT/clang" "$OUT/clang++" "$OUT/${{ matrix.lld_binary }}"
-          file "$OUT/clang"
+          chmod +x "$OUT/clang" "$OUT/clang++" \
+            "$OUT/clang.real" "$OUT/clang++.real" "$OUT/${{ matrix.lld_binary }}"
+          strip "$OUT/clang.real" "$OUT/clang++.real" "$OUT/${{ matrix.lld_binary }}"
+          file "$OUT/clang.real"
           "$OUT/clang" --version
           "$OUT/${{ matrix.lld_binary }}" --version
           # Smoke test with no flags: the defaults must produce a static musl binary.
