@@ -450,7 +450,8 @@ jobs:
           OUT="src/internal/llvm/toolchain/lib/${{ matrix.platform }}"
           rm -rf "$OUT"
           mkdir -p "$OUT"
-          for lib in llvm-project/build/lib/*.a; do cp "$lib" "$OUT/"; done
+          for lib in build/lib/*.a; do cp "$lib" "$OUT/"; done
+          ls -lh "$OUT/" | head
 
       - name: Copy musl libc, CRT, and C++ runtime (Linux)
         if: runner.os == 'Linux'
