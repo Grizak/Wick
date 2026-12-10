@@ -380,22 +380,32 @@ jobs:
           OUT="$TC/bin"
           mkdir -p "$OUT"
           cp "build/bin/clang" "build/bin/clang++" "build/bin/${{ matrix.lld_binary }}" "$OUT/"
-
           # Resource dir: stddef.h etc. from the stage 2 build
           mkdir -p "$TC/lib/clang"
           cp -R build/lib/clang/20 "$TC/lib/clang/"
-
           # Builtins and musl C runtime from the sysroot, placed where
           # the shipped clang looks for them.
-          find "$SYSROOT/lib" -name 'libclang_rt.builtins*.a' -exec sh -c \
-            'mkdir -p "$1/lib/clang/20/lib/linux" && cp -v "$2" "$1/lib/clang/20/lib/linux/"' _ "$TC" {} \;
-
+          # Builtins live in $SYSROOT/lib/linux, runtimes live in $SYSROOT/lib
+          RES="$TC/lib/clang/20/lib/linux"
+          mkdir -p "$RES"
+          find "$SYSROOT/lib" -name 'libclang_rt.builtins*.a' -exec cp -v {} "$RES/" \;
+          # NEW: libunwind / libc++ / libc++abi / musl libc — these are what
+          # the shipped clang needs when run with no --sysroot. Without them
+          # the smoke test fails with "unable to find library -lunwind".
+          for lib in libunwind.a libc++.a libc++abi.a libc.a libm.a libdl.a librt.a libpthread.a libcrypt.a libutil.a libxnet.a; do
+            f=$(find "$SYSROOT/lib" -maxdepth 1 -name "$lib" | head -n 1)
+            if [ -n "$f" ]; then cp -v "$f" "$RES/"; else echo "WARNING: $lib not in $SYSROOT/lib"; fi
+          done
+          # NEW: musl CRT objects — shipped clang needs these for a static link with no sysroot
+          for crt in crt1.o crti.o crtn.o Scrt1.o rcrt1.o; do
+            f=$(find "$SYSROOT/lib" -maxdepth 1 -name "$crt" | head -n 1)
+            if [ -n "$f" ]; then cp -v "$f" "$RES/"; fi
+          done
           chmod +x "$OUT/clang" "$OUT/clang++" "$OUT/${{ matrix.lld_binary }}"
           strip "$OUT/clang" "$OUT/clang++" "$OUT/${{ matrix.lld_binary }}"
           file "$OUT/clang"
           "$OUT/clang" --version
           "$OUT/${{ matrix.lld_binary }}" --version
-
           # Smoke test with no flags: the defaults must produce a static musl binary.
           echo 'int main(){ __int128 a = 1; __int128 b = 2; return (int)(a / b); }' > /tmp/test-builtin.c
           "$OUT/clang" /tmp/test-builtin.c -o /tmp/test-builtin
