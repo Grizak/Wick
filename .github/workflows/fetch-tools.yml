@@ -238,31 +238,6 @@ jobs:
           ls -lh "$RES/"
           ls -lh "$BOOT/lib/clang/20/lib/aarch64-unknown-linux-musl/"
 
-          cat > /tmp/t.cpp <<'EOF'
-          #include <ostream>
-          int main(){ std::ostream* p = nullptr; (void)p->tellp(); }
-          EOF
-
-          echo "=== 1. What does the real ostream look like AFTER the synopsis comment? ==="
-          # Find where the comment ends, show the next 120 lines of real code
-          awk '/^\*\//{found=1; next} found' "$SYSROOT/include/c++/v1/ostream" | head -n 120
-
-          echo ""
-          echo "=== 2. Include tree: which headers are actually pulled in? ==="
-          "$BOOT/bin/clang++" --target=$MUSL_TRIPLE --sysroot=$SYSROOT -stdlib=libc++ -nostdinc++ -I$SYSROOT/include/c++/v1 -std=c++17 -H -c /tmp/t.cpp -o /tmp/t.o 2>&1 | head -n 100 || true
-
-          echo ""
-          echo "=== 3. Preprocessed output: is basic_ostream defined or only declared? ==="
-          "$BOOT/bin/clang++" --target=$MUSL_TRIPLE --sysroot=$SYSROOT -stdlib=libc++ -nostdinc++ -I$SYSROOT/include/c++/v1 -std=c++17 -E /tmp/t.cpp | grep -n "class.*basic_ostream\|basic_ostream.*basic_ios" | head -n 20 || true
-
-          echo ""
-          echo "=== 4. What is _LIBCPP_STD_VER and is _LIBCPP_OSTREAM already defined? ==="
-          "$BOOT/bin/clang++" --target=$MUSL_TRIPLE --sysroot=$SYSROOT -stdlib=libc++ -nostdinc++ -I$SYSROOT/include/c++/v1 -std=c++17 -dM -E -x c++ /dev/null | grep -E "_LIBCPP_STD_VER|_LIBCPP_OSTREAM|_LIBCPP_REMOVE|_LIBCPP_VERSION" || echo "none"
-
-          echo ""
-          echo "=== 5. __config_site, full ==="
-          cat "$SYSROOT/include/c++/v1/__config_site"
-
       - name: Build clang, lld, LLVM libraries (Linux)
         if: runner.os == 'Linux'
         run: |
