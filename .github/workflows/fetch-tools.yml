@@ -136,14 +136,20 @@ jobs:
             -DCMAKE_INSTALL_PREFIX="$SYSROOT" \
             -DCMAKE_C_COMPILER="$BOOT/bin/clang" \
             -DCMAKE_CXX_COMPILER="$BOOT/bin/clang++" \
+            -DCMAKE_C_COMPILER_TARGET="$MUSL_TRIPLE" \
+            -DCMAKE_CXX_COMPILER_TARGET="$MUSL_TRIPLE" \
+            -DCMAKE_ASM_COMPILER_TARGET="$MUSL_TRIPLE" \
+            -DCMAKE_SYSROOT="$SYSROOT" \
+            -DCMAKE_TRY_COMPILE_TARGET_TYPE=STATIC_LIBRARY \
             -DCMAKE_C_COMPILER_WORKS=ON \
             -DCMAKE_CXX_COMPILER_WORKS=ON \
-            -DLLVM_ENABLE_RUNTIMES="compiler-rt;libunwind;libcxxabi;libcxx" \
-            -DLLVM_ENABLE_PER_TARGET_RUNTIME_DIR=ON \
-            -DLLVM_RUNTIME_TARGETS="$MUSL_TRIPLE" \
-            -DLLVM_BUILTIN_TARGETS="$MUSL_TRIPLE" \
-            -DCMAKE_C_FLAGS="--target=$MUSL_TRIPLE --sysroot=$SYSROOT -fuse-ld=lld" \
-            -DCMAKE_CXX_FLAGS="--target=$MUSL_TRIPLE --sysroot=$SYSROOT -fuse-ld=lld" \
+            -DLLVM_CMAKE_DIR="$BOOT/lib/cmake/llvm" \
+            -DClang_CMAKE_DIR="$BOOT/lib/cmake/clang" \
+            -DLLVM_DEFAULT_TARGET_TRIPLE="$MUSL_TRIPLE" \
+            -DCOMPILER_RT_DEFAULT_TARGET_TRIPLE="$MUSL_TRIPLE" \
+            -DLIBCXX_TARGET_TRIPLE="$MUSL_TRIPLE" \
+            -DLIBCXXABI_TARGET_TRIPLE="$MUSL_TRIPLE" \
+            -DLIBUNWIND_TARGET_TRIPLE="$MUSL_TRIPLE" \
             -DLIBCXX_ENABLE_SHARED=OFF \
             -DLIBCXXABI_ENABLE_SHARED=OFF \
             -DLIBUNWIND_ENABLE_SHARED=OFF \
