@@ -111,8 +111,38 @@ jobs:
         run: |
           set -euo pipefail
           MUSL_VER=1.2.5
-          curl -fsSLO "https://musl.libc.org/releases/musl-${MUSL_VER}.tar.gz"
-          tar -xzf "musl-${MUSL_VER}.tar.gz"
+          MUSL_TARBALL="musl-${MUSL_VER}.tar.gz"
+
+          # musl.libc.org times out a lot on CI (curl 28). Try mirrors in order.
+          # --retry handles transient failures, the loop handles the host being down.
+          for URL in \
+            "https://musl.libc.org/releases/${MUSL_TARBALL}" \
+            "https://git.musl-libc.org/cgit/musl/snapshot/musl-${MUSL_VER}.tar.gz" \
+            "https://codeload.github.com/bminor/musl/tar.gz/refs/tags/v${MUSL_VER}" \
+            "https://deb.debian.org/debian/pool/main/m/musl/musl_${MUSL_VER}.orig.tar.gz" \
+          ; do
+            echo "Trying $URL"
+            if curl -fsSL --retry 3 --retry-delay 5 --connect-timeout 20 --max-time 120 -o "${MUSL_TARBALL}" "$URL"; then
+              echo "Downloaded from $URL"
+              break
+            fi
+            echo "Failed: $URL"
+            rm -f "${MUSL_TARBALL}"
+          done
+
+          test -s "${MUSL_TARBALL}" || { echo "All musl mirrors failed"; exit 1; }
+
+          # The GitHub / cgit tarballs unpack to a different top dir name.
+          # Normalize it to musl-1.2.5/
+          tar -xzf "${MUSL_TARBALL}"
+          if [ ! -d "musl-${MUSL_VER}" ]; then
+            # codeload gives musl-1.2.5/, gitweb gives musl-1.2.5/, debian gives musl-1.2.5/
+            # find whatever it unpacked to
+            MUSL_DIR="$(find . -maxdepth 1 -type d -name "musl-*" | head -n1)"
+            echo "Unpacked to $MUSL_DIR, renaming to musl-${MUSL_VER}"
+            mv "$MUSL_DIR" "musl-${MUSL_VER}"
+          fi
+
           cd "musl-${MUSL_VER}"
 
           export CC="$BOOT/bin/clang --target=$MUSL_TRIPLE" \
