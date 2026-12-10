@@ -327,10 +327,9 @@ jobs:
       - name: Build LLVM libraries (macOS)
         if: runner.os == 'macOS'
         run: |
-          cd llvm-project
           # -DCMAKE_EXE_LINKER_FLAGS="-static" is intentionally omitted:
           # Apple does not ship static system libraries.
-          cmake -S llvm -B build \
+          cmake -S llvm-project/llvm -B build \
                 -G Ninja \
                 -DCMAKE_BUILD_TYPE=MinSizeRel \
                 -DLLVM_BUILD_TOOLS=OFF \
