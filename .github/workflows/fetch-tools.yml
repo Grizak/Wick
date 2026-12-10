@@ -321,7 +321,7 @@ jobs:
                 -DCMAKE_EXE_LINKER_FLAGS="-static -fuse-ld=lld -L$SYSROOT/lib -lc++abi -lunwind -lcxa_thread_atexit_impl -Wl,--gc-sections" \
                 -DCMAKE_SHARED_LINKER_FLAGS=" -fuse-ld=lld -Wl,--gc-sections" \
                 -DCMAKE_MODULE_LINKER_FLAGS="-fuse-ld=lld -Wl,--gc-sections"
-          ninja -C build clang lld clang-libraries libclang_static \
+          ninja -C build clang lld libclang_static \
             LLVMExecutionEngine LLVMInterpreter LLVMRuntimeDyld LLVMMCJIT
 
       - name: Build LLVM libraries (macOS)
