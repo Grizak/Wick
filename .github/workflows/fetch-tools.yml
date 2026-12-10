@@ -195,7 +195,10 @@ jobs:
                 -DLIBCXX_HAS_MUSL_LIBC=ON \
                 -DLIBCXX_ENABLE_LOCALIZATION=OFF \
                 -DLIBCXX_EXTRA_SITE_DEFINES="_LIBCPP_PROVIDES_DEFAULT_RUNE_TABLE" \
-                -DLIBCXX_ENABLE_TRANSITIVE_INCLUDES=ON
+                -DLIBCXX_ENABLE_TRANSITIVE_INCLUDES=ON \
+                -DLIBCXX_ENABLE_LOCALIZATION=ON \
+                -DLIBCXX_ENABLE_FILESYSTEM=ON \
+                -DLIBCXX_ENABLE_RANDOM=ON
           ninja -C build-rt
           ninja -C build-rt install
 
