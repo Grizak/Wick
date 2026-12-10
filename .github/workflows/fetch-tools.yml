@@ -419,7 +419,12 @@ jobs:
           TRIPLE_DIR="$TC/lib/clang/20/lib/${{ matrix.musl_triple }}"
           mkdir -p "$TRIPLE_DIR" "$TC/lib"
           cp -v "$RES"/* "$TRIPLE_DIR/"
-          cp -v "$RES"/libunwind.a "$RES"/libc++.a "$RES"/libc++abi.a "$RES"/libc.a "$RES"/libm.a "$RES"/libdl.a "$RES"/librt.a "$RES"/libpthread.a "$TC/lib/" || true
+          cp -v "$RES"/libunwind.a "$RES"/libc++.a "$RES"/libc++abi.a "$RES"/libc.a "$RES"/libm.a "$RES"/libdl.a "$RES"/librt.a "$RES"/libpthread.a "$TC/lib/"
+
+          "$OUT/clang" --target="$MUSL_TRIPLE" -### -static -fuse-ld=lld \
+            -rtlib=compiler-rt -unwindlib=libunwind -stdlib=libc++ hello.c 2>&1 \
+            | grep -o -- '-L[^ "]*'
+          find "$TC" -name 'libunwind.a'
 
           # crtbeginS.o / crtendS.o don't exist in $SYSROOT — they were made
           # in the $BOOT staging step from clang_rt.crtbegin-*.o. Copy them too.
