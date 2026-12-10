@@ -235,6 +235,11 @@ jobs:
           cp -v "$RES"/* "$BOOT/lib/clang/20/lib/aarch64-unknown-linux-musl/" || true
           cp -v "$RES"/* "$BOOT/lib/clang/20/lib/$MUSL_TRIPLE/" 2>/dev/null || true
 
+          cp -v "$BOOT/lib/clang/20/lib/linux/crtbegin.o" "$BOOT/lib/clang/20/lib/linux/crtbeginS.o"
+          cp -v "$BOOT/lib/clang/20/lib/linux/crtend.o" "$BOOT/lib/clang/20/lib/linux/crtendS.o"
+          cp -v "$BOOT/lib/clang/20/lib/linux/crtbegin.o" "$BOOT/lib/clang/20/lib/aarch64-unknown-linux-musl/crtbeginS.o"
+          cp -v "$BOOT/lib/clang/20/lib/linux/crtend.o" "$BOOT/lib/clang/20/lib/aarch64-unknown-linux-musl/crtendS.o"
+
           ls -lh "$RES/"
           ls -lh "$BOOT/lib/clang/20/lib/aarch64-unknown-linux-musl/"
 
@@ -263,11 +268,15 @@ jobs:
                 -DLLVM_ENABLE_ZSTD=OFF \
                 -DLLVM_ENABLE_LIBXML2=OFF \
                 -DBUILD_SHARED_LIBS=OFF \
-                -DLIBCLANG_BUILD_STATIC=ON \
+                -DLLVM_BUILD_LLVM_DYLIB=OFF \
+                -DLLVM_LINK_LLVM_DYLIB=OFF \
+                -DCLANG_BUILD_CLANG_DYLIB=OFF \
+                -DLIBCLANG_BUILD_STATIC=ON
                 -DCMAKE_C_FLAGS="--target=$MUSL_TRIPLE --sysroot=$SYSROOT -rtlib=compiler-rt -ffunction-sections -fdata-sections" \
                 -DCMAKE_CXX_FLAGS="--target=$MUSL_TRIPLE --sysroot=$SYSROOT -rtlib=compiler-rt -unwindlib=libunwind -stdlib=libc++ -nostdinc++ -I$SYSROOT/include/c++/v1 -include iostream -ffunction-sections -fdata-sections" \
-                -DCMAKE_EXE_LINKER_FLAGS="-static -L$SYSROOT/lib -Wl,--gc-sections" \
-                -DCMAKE_SHARED_LINKER_FLAGS="-static"
+                -DCMAKE_EXE_LINKER_FLAGS="-static -L$SYSROOT/lib -Wl,--gc-sections -fuse-ld=lld" \
+                -DCMAKE_SHARED_LINKER_FLAGS="-static -fuse-ld=lld -Wl,--gc-sections" \
+                -DCMAKE_MODULE_LINKER_FLAGS="-fuse-ld=lld -Wl,--gc-sections"
           ninja -C build clang lld clang-libraries libclang_static \
             LLVMExecutionEngine LLVMInterpreter LLVMRuntimeDyld LLVMMCJIT
 
