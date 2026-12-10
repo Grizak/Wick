@@ -143,7 +143,7 @@ jobs:
                 -DCMAKE_TRY_COMPILE_TARGET_TYPE=STATIC_LIBRARY \
                 -DCMAKE_C_COMPILER_WORKS=ON \
                 -DCMAKE_CXX_COMPILER_WORKS=ON \
-                -DLLVM_ENABLE_RUNTIMES="compiler-rt;libunwind;libcxxabi;libcxx"
+                -DLLVM_ENABLE_RUNTIMES="compiler-rt;libunwind;libcxxabi;libcxx" \
                 -DLLVM_CMAKE_DIR="$BOOT/lib/cmake/llvm" \
                 -DClang_CMAKE_DIR="$BOOT/lib/cmake/clang" \
                 -DLLVM_DEFAULT_TARGET_TRIPLE="$MUSL_TRIPLE" \
