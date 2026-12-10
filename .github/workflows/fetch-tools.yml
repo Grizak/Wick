@@ -132,35 +132,36 @@ jobs:
         run: |
           set -euo pipefail
           cmake -S llvm-project/runtimes -B build-rt -G Ninja \
-            -DCMAKE_BUILD_TYPE=MinSizeRel \
-            -DCMAKE_INSTALL_PREFIX="$SYSROOT" \
-            -DCMAKE_C_COMPILER="$BOOT/bin/clang" \
-            -DCMAKE_CXX_COMPILER="$BOOT/bin/clang++" \
-            -DCMAKE_C_COMPILER_TARGET="$MUSL_TRIPLE" \
-            -DCMAKE_CXX_COMPILER_TARGET="$MUSL_TRIPLE" \
-            -DCMAKE_ASM_COMPILER_TARGET="$MUSL_TRIPLE" \
-            -DCMAKE_SYSROOT="$SYSROOT" \
-            -DCMAKE_TRY_COMPILE_TARGET_TYPE=STATIC_LIBRARY \
-            -DCMAKE_C_COMPILER_WORKS=ON \
-            -DCMAKE_CXX_COMPILER_WORKS=ON \
-            -DLLVM_CMAKE_DIR="$BOOT/lib/cmake/llvm" \
-            -DClang_CMAKE_DIR="$BOOT/lib/cmake/clang" \
-            -DLLVM_DEFAULT_TARGET_TRIPLE="$MUSL_TRIPLE" \
-            -DCOMPILER_RT_DEFAULT_TARGET_TRIPLE="$MUSL_TRIPLE" \
-            -DLIBCXX_TARGET_TRIPLE="$MUSL_TRIPLE" \
-            -DLIBCXXABI_TARGET_TRIPLE="$MUSL_TRIPLE" \
-            -DLIBUNWIND_TARGET_TRIPLE="$MUSL_TRIPLE" \
-            -DLIBCXX_ENABLE_SHARED=OFF \
-            -DLIBCXXABI_ENABLE_SHARED=OFF \
-            -DLIBUNWIND_ENABLE_SHARED=OFF \
-            -DLIBCXX_ENABLE_STATIC_ABI_LIBRARY=ON \
-            -DCOMPILER_RT_BUILD_SANITIZERS=OFF \
-            -DCOMPILER_RT_BUILD_XRAY=OFF \
-            -DCOMPILER_RT_BUILD_LIBFUZZER=OFF \
-            -DCOMPILER_RT_BUILD_PROFILE=OFF \
-            -DCOMPILER_RT_BUILD_MEMPROF=OFF \
-            -DCOMPILER_RT_BUILD_ORC=OFF \
-            -DCOMPILER_RT_BUILD_CTX_PROFILE=OFF
+                -DCMAKE_BUILD_TYPE=MinSizeRel \
+                -DCMAKE_INSTALL_PREFIX="$SYSROOT" \
+                -DCMAKE_C_COMPILER="$BOOT/bin/clang" \
+                -DCMAKE_CXX_COMPILER="$BOOT/bin/clang++" \
+                -DCMAKE_C_COMPILER_TARGET="$MUSL_TRIPLE" \
+                -DCMAKE_CXX_COMPILER_TARGET="$MUSL_TRIPLE" \
+                -DCMAKE_ASM_COMPILER_TARGET="$MUSL_TRIPLE" \
+                -DCMAKE_SYSROOT="$SYSROOT" \
+                -DCMAKE_TRY_COMPILE_TARGET_TYPE=STATIC_LIBRARY \
+                -DCMAKE_C_COMPILER_WORKS=ON \
+                -DCMAKE_CXX_COMPILER_WORKS=ON \
+                -DLLVM_ENABLE_RUNTIMES="compiler-rt;libunwind;libcxxabi;libcxx"
+                -DLLVM_CMAKE_DIR="$BOOT/lib/cmake/llvm" \
+                -DClang_CMAKE_DIR="$BOOT/lib/cmake/clang" \
+                -DLLVM_DEFAULT_TARGET_TRIPLE="$MUSL_TRIPLE" \
+                -DCOMPILER_RT_DEFAULT_TARGET_TRIPLE="$MUSL_TRIPLE" \
+                -DLIBCXX_TARGET_TRIPLE="$MUSL_TRIPLE" \
+                -DLIBCXXABI_TARGET_TRIPLE="$MUSL_TRIPLE" \
+                -DLIBUNWIND_TARGET_TRIPLE="$MUSL_TRIPLE" \
+                -DLIBCXX_ENABLE_SHARED=OFF \
+                -DLIBCXXABI_ENABLE_SHARED=OFF \
+                -DLIBUNWIND_ENABLE_SHARED=OFF \
+                -DLIBCXX_ENABLE_STATIC_ABI_LIBRARY=ON \
+                -DCOMPILER_RT_BUILD_SANITIZERS=OFF \
+                -DCOMPILER_RT_BUILD_XRAY=OFF \
+                -DCOMPILER_RT_BUILD_LIBFUZZER=OFF \
+                -DCOMPILER_RT_BUILD_PROFILE=OFF \
+                -DCOMPILER_RT_BUILD_MEMPROF=OFF \
+                -DCOMPILER_RT_BUILD_ORC=OFF \
+                -DCOMPILER_RT_BUILD_CTX_PROFILE=OFF
           ninja -C build-rt
           ninja -C build-rt install
 
@@ -169,30 +170,30 @@ jobs:
         run: |
           set -euo pipefail
           cmake -S llvm-project/llvm -B build -G Ninja \
-            -DCMAKE_BUILD_TYPE=MinSizeRel \
-            -DCMAKE_C_COMPILER="$BOOT/bin/clang" \
-            -DCMAKE_CXX_COMPILER="$BOOT/bin/clang++" \
-            -DLLVM_ENABLE_PROJECTS="clang;lld" \
-            -DLLVM_DEFAULT_TARGET_TRIPLE="$MUSL_TRIPLE" \
-            -DCLANG_DEFAULT_TARGET_TRIPLE="$MUSL_TRIPLE" \
-            -DCLANG_DEFAULT_RTLIB=compiler-rt \
-            -DCLANG_DEFAULT_UNWINDLIB=libunwind \
-            -DCLANG_DEFAULT_CXX_STDLIB=libc++ \
-            -DCLANG_DEFAULT_LINKER=lld \
-            -DLLVM_TARGETS_TO_BUILD="X86;AArch64" \
-            -DLLVM_BUILD_TOOLS=OFF \
-            -DLLVM_INCLUDE_TESTS=OFF \
-            -DLLVM_INCLUDE_BENCHMARKS=OFF \
-            -DLLVM_ENABLE_TERMINFO=OFF \
-            -DLLVM_ENABLE_ZLIB=OFF \
-            -DLLVM_ENABLE_ZSTD=OFF \
-            -DLLVM_ENABLE_LIBXML2=OFF \
-            -DBUILD_SHARED_LIBS=OFF \
-            -DLIBCLANG_BUILD_STATIC=ON \
-            -DCMAKE_C_FLAGS="--target=$MUSL_TRIPLE --sysroot=$SYSROOT -fuse-ld=lld -rtlib=compiler-rt -ffunction-sections -fdata-sections" \
-            -DCMAKE_CXX_FLAGS="--target=$MUSL_TRIPLE --sysroot=$SYSROOT -fuse-ld=lld -rtlib=compiler-rt -unwindlib=libunwind -stdlib=libc++ -I$SYSROOT/include/c++/v1 -ffunction-sections -fdata-sections" \
-            -DCMAKE_EXE_LINKER_FLAGS="-static -L$SYSROOT/lib -Wl,--gc-sections" \
-            -DCMAKE_SHARED_LINKER_FLAGS="-static"
+                -DCMAKE_BUILD_TYPE=MinSizeRel \
+                -DCMAKE_C_COMPILER="$BOOT/bin/clang" \
+                -DCMAKE_CXX_COMPILER="$BOOT/bin/clang++" \
+                -DLLVM_ENABLE_PROJECTS="clang;lld" \
+                -DLLVM_DEFAULT_TARGET_TRIPLE="$MUSL_TRIPLE" \
+                -DCLANG_DEFAULT_TARGET_TRIPLE="$MUSL_TRIPLE" \
+                -DCLANG_DEFAULT_RTLIB=compiler-rt \
+                -DCLANG_DEFAULT_UNWINDLIB=libunwind \
+                -DCLANG_DEFAULT_CXX_STDLIB=libc++ \
+                -DCLANG_DEFAULT_LINKER=lld \
+                -DLLVM_TARGETS_TO_BUILD="X86;AArch64" \
+                -DLLVM_BUILD_TOOLS=OFF \
+                -DLLVM_INCLUDE_TESTS=OFF \
+                -DLLVM_INCLUDE_BENCHMARKS=OFF \
+                -DLLVM_ENABLE_TERMINFO=OFF \
+                -DLLVM_ENABLE_ZLIB=OFF \
+                -DLLVM_ENABLE_ZSTD=OFF \
+                -DLLVM_ENABLE_LIBXML2=OFF \
+                -DBUILD_SHARED_LIBS=OFF \
+                -DLIBCLANG_BUILD_STATIC=ON \
+                -DCMAKE_C_FLAGS="--target=$MUSL_TRIPLE --sysroot=$SYSROOT -fuse-ld=lld -rtlib=compiler-rt -ffunction-sections -fdata-sections" \
+                -DCMAKE_CXX_FLAGS="--target=$MUSL_TRIPLE --sysroot=$SYSROOT -fuse-ld=lld -rtlib=compiler-rt -unwindlib=libunwind -stdlib=libc++ -I$SYSROOT/include/c++/v1 -ffunction-sections -fdata-sections" \
+                -DCMAKE_EXE_LINKER_FLAGS="-static -L$SYSROOT/lib -Wl,--gc-sections" \
+                -DCMAKE_SHARED_LINKER_FLAGS="-static"
           ninja -C build clang lld clang-libraries libclang_static \
             LLVMExecutionEngine LLVMInterpreter LLVMRuntimeDyld LLVMMCJIT
 
@@ -203,18 +204,18 @@ jobs:
           # -DCMAKE_EXE_LINKER_FLAGS="-static" is intentionally omitted:
           # Apple does not ship static system libraries.
           cmake -S llvm -B build \
-            -G Ninja \
-            -DCMAKE_BUILD_TYPE=MinSizeRel \
-            -DLLVM_BUILD_TOOLS=OFF \
-            -DLLVM_TARGETS_TO_BUILD="X86;AArch64" \
-            -DLLVM_ENABLE_PROJECTS="clang;lld" \
-            -DLIBCLANG_BUILD_STATIC=ON \
-            -DBUILD_SHARED_LIBS=OFF \
-            -DLLVM_ENABLE_TERMINFO=OFF \
-            -DLLVM_ENABLE_ZLIB=OFF \
-            -DLLVM_ENABLE_ZSTD=OFF \
-            -DCMAKE_C_FLAGS="-ffunction-sections -fdata-sections" \
-            -DCMAKE_CXX_FLAGS="-ffunction-sections -fdata-sections"
+                -G Ninja \
+                -DCMAKE_BUILD_TYPE=MinSizeRel \
+                -DLLVM_BUILD_TOOLS=OFF \
+                -DLLVM_TARGETS_TO_BUILD="X86;AArch64" \
+                -DLLVM_ENABLE_PROJECTS="clang;lld" \
+                -DLIBCLANG_BUILD_STATIC=ON \
+                -DBUILD_SHARED_LIBS=OFF \
+                -DLLVM_ENABLE_TERMINFO=OFF \
+                -DLLVM_ENABLE_ZLIB=OFF \
+                -DLLVM_ENABLE_ZSTD=OFF \
+                -DCMAKE_C_FLAGS="-ffunction-sections -fdata-sections" \
+                -DCMAKE_CXX_FLAGS="-ffunction-sections -fdata-sections"
 
           ninja -C build LLVMExecutionEngine LLVMInterpreter LLVMMCJIT \
             clang-libraries libclang_static
