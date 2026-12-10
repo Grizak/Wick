@@ -231,17 +231,17 @@ jobs:
 
           # Also copy to the triple-named dir clang mentioned in the earlier error,
           # in case it looks there for the --target=aarch64-linux-musl case.
-          mkdir -p "$BOOT/lib/clang/20/lib/aarch64-unknown-linux-musl"
-          cp -v "$RES"/* "$BOOT/lib/clang/20/lib/aarch64-unknown-linux-musl/" || true
+          mkdir -p "$BOOT/lib/clang/20/lib/${{ matrix.musl_triple }}"
+          cp -v "$RES"/* "$BOOT/lib/clang/20/lib/${{ matrix.musl_triple }}/" || true
           cp -v "$RES"/* "$BOOT/lib/clang/20/lib/$MUSL_TRIPLE/" 2>/dev/null || true
 
           cp -v "$BOOT/lib/clang/20/lib/linux/crtbegin.o" "$BOOT/lib/clang/20/lib/linux/crtbeginS.o"
           cp -v "$BOOT/lib/clang/20/lib/linux/crtend.o" "$BOOT/lib/clang/20/lib/linux/crtendS.o"
-          cp -v "$BOOT/lib/clang/20/lib/linux/crtbegin.o" "$BOOT/lib/clang/20/lib/aarch64-unknown-linux-musl/crtbeginS.o"
-          cp -v "$BOOT/lib/clang/20/lib/linux/crtend.o" "$BOOT/lib/clang/20/lib/aarch64-unknown-linux-musl/crtendS.o"
+          cp -v "$BOOT/lib/clang/20/lib/linux/crtbegin.o" "$BOOT/lib/clang/20/lib/${{ matrix.musl_triple }}/crtbeginS.o"
+          cp -v "$BOOT/lib/clang/20/lib/linux/crtend.o" "$BOOT/lib/clang/20/lib/${{ matrix.musl_triple }}/crtendS.o"
 
           ls -lh "$RES/"
-          ls -lh "$BOOT/lib/clang/20/lib/aarch64-unknown-linux-musl/"
+          ls -lh "$BOOT/lib/clang/20/lib/${{ matrix.musl_triple }}/"
 
       - name: Build __cxa_thread_atexit_impl (Linux)
         if: runner.os == 'Linux'
@@ -416,7 +416,7 @@ jobs:
           cat "$OUT/clang.cfg"
           # Clang does NOT search lib/linux/ for -lunwind / crtbeginS.o.
           # It searches lib/<triple>/ and $TC/lib/. Copy to all three.
-          TRIPLE_DIR="$TC/lib/clang/20/lib/aarch64-unknown-linux-musl"
+          TRIPLE_DIR="$TC/lib/clang/20/lib/${{ matrix.musl_triple }}"
           mkdir -p "$TRIPLE_DIR" "$TC/lib"
           cp -v "$RES"/* "$TRIPLE_DIR/"
           cp -v "$RES"/libunwind.a "$RES"/libc++.a "$RES"/libc++abi.a "$RES"/libc.a "$RES"/libm.a "$RES"/libdl.a "$RES"/librt.a "$RES"/libpthread.a "$TC/lib/" || true
@@ -424,7 +424,7 @@ jobs:
           # crtbeginS.o / crtendS.o don't exist in $SYSROOT — they were made
           # in the $BOOT staging step from clang_rt.crtbegin-*.o. Copy them too.
           for f in crtbegin.o crtbeginS.o crtbeginT.o crtend.o crtendS.o; do
-            src=$(find "$BOOT/lib/clang/20/lib/linux" "$BOOT/lib/clang/20/lib/aarch64-unknown-linux-musl" -maxdepth 1 -name "$f" | head -n 1)
+            src=$(find "$BOOT/lib/clang/20/lib/linux" "$BOOT/lib/clang/20/lib/${{ matrix.musl_triple }}" -maxdepth 1 -name "$f" | head -n 1)
             if [ -n "$src" ]; then
               cp -v "$src" "$RES/"
               cp -v "$src" "$TRIPLE_DIR/"
