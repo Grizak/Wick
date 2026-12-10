@@ -161,7 +161,10 @@ jobs:
                 -DCOMPILER_RT_BUILD_PROFILE=OFF \
                 -DCOMPILER_RT_BUILD_MEMPROF=OFF \
                 -DCOMPILER_RT_BUILD_ORC=OFF \
-                -DCOMPILER_RT_BUILD_CTX_PROFILE=OFF
+                -DCOMPILER_RT_BUILD_CTX_PROFILE=OFF \
+                -DLIBCXX_HAS_MUSL_LIBC=ON \
+                -DLIBCXX_ENABLE_LOCALIZATION=OFF \
+                -DLIBCXX_EXTRA_SITE_DEFINES="_LIBCPP_PROVIDES_DEFAULT_RUNE_TABLE"
           ninja -C build-rt
           ninja -C build-rt install
 
