@@ -233,6 +233,11 @@ jobs:
           ls -lh "$RES/"
           ls -lh "$BOOT/lib/clang/20/lib/aarch64-unknown-linux-musl/"
 
+          cat > /tmp/t.cpp <<'EOF'
+          #include <ostream>
+          int main(){ std::ostream* p = nullptr; (void)p->tellp(); }
+          EOF
+
           echo "=== 1. What does the real ostream look like AFTER the synopsis comment? ==="
           # Find where the comment ends, show the next 120 lines of real code
           awk '/^\*\//{found=1; next} found' "$SYSROOT/include/c++/v1/ostream" | head -n 120
