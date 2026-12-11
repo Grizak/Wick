@@ -481,7 +481,7 @@ jobs:
           rm -rf "$OUT"
           mkdir -p "$OUT"
           for lib in build/lib/*.a; do cp "$lib" "$OUT/"; done
-          ls -lh "$OUT/" | head
+          ls -lh "$OUT/"
 
       - name: Copy musl libc, CRT, and C++ runtime (Linux)
         if: runner.os == 'Linux'
