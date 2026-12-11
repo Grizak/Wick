@@ -331,8 +331,9 @@ jobs:
 
           # Copy libc++ headers for musl target (Linux)
           if [ "${{ runner.os }}" = "Linux" ]; then
-            mkdir -p "$INC/c++/v1"
-            cp -R "$SYSROOT/include/c++/v1/." "$INC/c++/v1/"
+            TC_INCLUDE="$TC/include/c++/v1"
+            mkdir -p "$TC_INCLUDE"
+            cp -R "$SYSROOT/include/c++/v1/." "$TC_INCLUDE"
           fi
 
       - name: Copy clang + lld binaries and resource dir (Linux)
