@@ -829,9 +829,8 @@ jobs:
           name: windows-arm64-tools
           path: src/internal/llvm/toolchain/
 
-      - name: Extract musl toolchains
+      - name: Extract clang toolchains
         run: |
-
           mkdir -p toolchains/clang/linux_amd64
           tar -xzf clang-toolchain-linux_amd64.tar.gz -C toolchains/clang/linux_amd64
 
