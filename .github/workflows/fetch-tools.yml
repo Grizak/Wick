@@ -329,11 +329,13 @@ jobs:
             cp -R llvm-project/build/include/llvm/. "$INC/llvm/"
           fi
 
-          # Copy libc++ headers for musl target (Linux)
+          # Copy libc++ and musl headers for musl target (Linux)
           if [ "${{ runner.os }}" = "Linux" ]; then
             TC_INCLUDE="$TC/include/c++/v1"
             mkdir -p "$TC_INCLUDE"
             cp -R "$SYSROOT/include/c++/v1/." "$TC_INCLUDE"
+            mkdir -p "$TC/sysroot/include"
+            cp -R "$SYSROOT/include/." "$TC/sysroot/include/"
           fi
 
       - name: Copy clang + lld binaries and resource dir (Linux)
