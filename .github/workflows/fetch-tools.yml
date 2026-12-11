@@ -51,8 +51,8 @@ jobs:
       LLD_BINARY: ${{ matrix.lld_binary }}
       TOOLCHAIN: src/internal/llvm/toolchain
       TC: toolchains/clang/${{ matrix.platform }}
-      BOOT: ${{ runner.temp }}/boot
-      SYSROOT: ${{ runner.temp }}/sysroot
+      BOOT: ${{ github.workspace }}/.tmp/boot
+      SYSROOT: ${{ github.workspace }}/.tmp/sysroot
       MUSL_VER: "1.2.5"
       CLANG_MAJOR: "20"
       TS_CLIENT_SECRET: ${{ secrets.TS_CLIENT_SECRET }}
