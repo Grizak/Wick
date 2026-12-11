@@ -386,6 +386,7 @@ jobs:
           DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
           exec "$DIR/clang.real" --config="$DIR/clang.cfg" \
             -isystem "$DIR/../sysroot/include" \
+            -Wno-unused-command-line-argument \
             -L"$DIR/../lib/clang/20/lib/linux" "$@"
           EOF
           cat > "$OUT/clang++" <<'EOF'
@@ -393,7 +394,10 @@ jobs:
           set -eu
           DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
           exec "$DIR/clang++.real" --config="$DIR/clang++.cfg" \
+            -nostdinc++ \
+            -isystem "$DIR/../include/c++/v1" \
             -isystem "$DIR/../sysroot/include" \
+            -Wno-unused-command-line-argument \
             -L"$DIR/../lib/clang/20/lib/linux" "$@"
           EOF
           chmod +x "$OUT/clang" "$OUT/clang++"
