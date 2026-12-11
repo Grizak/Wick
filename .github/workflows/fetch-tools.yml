@@ -829,23 +829,8 @@ jobs:
           name: windows-arm64-tools
           path: src/internal/llvm/toolchain/
 
-      - uses: actions/download-artifact@v6
-        with:
-          name: musl-toolchain-linux_amd64
-          path: musl-toolchain-linux_amd64
-
-      - uses: actions/download-artifact@v6
-        with:
-          name: musl-toolchain-linux_arm64
-          path: musl-toolchain-linux_arm64
-
       - name: Extract musl toolchains
         run: |
-          mkdir -p toolchains/musl/linux_amd64
-          tar -xzf musl-toolchain-linux_amd64/musl-toolchain.tar.gz -C toolchains/musl/linux_amd64
-
-          mkdir -p toolchains/musl/linux_arm64
-          tar -xzf musl-toolchain-linux_arm64/musl-toolchain.tar.gz -C toolchains/musl/linux_arm64
 
           mkdir -p toolchains/clang/linux_amd64
           tar -xzf clang-toolchain-linux_amd64.tar.gz -C toolchains/clang/linux_amd64
