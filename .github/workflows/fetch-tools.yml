@@ -492,6 +492,89 @@ jobs:
             ${{ env.TOOLCHAIN }}/bin/${{ env.PLATFORM }}/
             clang-toolchain-${{ env.PLATFORM }}.tar.gz
 
+  build-mold:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            arch: x86_64
+          - os: ubuntu-arm-latest
+            arch: aarch64
+    runs-on: ${{ matrix.os }}
+    container:
+      image: alpine:latest
+
+    steps:
+      - name: Install git (needed by checkout inside Alpine)
+        run: apk add --no-cache git
+
+      - name: Install build dependencies
+        run: |
+          apk add --no-cache \
+            build-base \
+            cmake \
+            ninja \
+            linux-headers \
+            zlib-dev \
+            zlib-static \
+            zstd-dev \
+            zstd-static \
+            openssl-dev \
+            openssl-libs-static \
+            file
+
+      - name: Clone mold
+        run: |
+          # Pin to a release tag here for reproducible builds, e.g. --branch v2.40.4
+          git clone --depth 1 https://github.com/rui314/mold.git mold-src
+
+      - name: Configure
+        working-directory: mold-src
+        run: |
+          cmake -S . -B build -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_INSTALL_PREFIX=/usr/local \
+            -DCMAKE_EXE_LINKER_FLAGS="-static" \
+            -DCMAKE_FIND_LIBRARY_SUFFIXES=".a" \
+            -DBUILD_TESTING=OFF
+
+      - name: Build
+        working-directory: mold-src
+        run: cmake --build build --parallel "$(nproc)"
+
+      - name: Install into staging directory
+        working-directory: mold-src
+        run: |
+          cmake --install build --prefix /tmp/staging
+          mkdir -p dist
+          # Copy only the executables (mold plus its ld.mold/ld64.mold/etc. links)
+          cp -a /tmp/staging/bin/. dist/
+          ls -la dist
+
+      - name: Verify binaries are static
+        working-directory: mold-src/dist
+        run: |
+          for f in *; do
+            [ -L "$f" ] && continue
+            echo "== $f"
+            file "$f"
+            if ldd "$f" 2>&1 | grep -q "not a dynamic executable"; then
+              echo "OK: $f is static"
+            else
+              echo "ERROR: $f is not static"; ldd "$f" || true; exit 1
+            fi
+          done
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: mold-static-${{ matrix.arch }}
+          # Uploading "dist/*" places the files at the root of the artifact
+          path: mold-src/dist/*
+          if-no-files-found: error
+          retention-days: 14
+
   fetch-windows:
     strategy:
       fail-fast: false
@@ -762,6 +845,16 @@ jobs:
           name: windows-arm64-tools
           path: src/internal/llvm/toolchain/
 
+      - uses: actions/download-artifact@v6
+        with:
+          name: mold-static-x86_64
+          path: toolchains/mold/linux_amd64/bin
+
+      - uses: actions/download-artifact@v6
+        with:
+          name: mold-static-aarch64
+          path: toolchains/mold/linux_arm64/bin
+
       - name: Extract clang toolchains
         run: |
           mkdir -p toolchains/clang/linux_amd64
@@ -769,6 +862,11 @@ jobs:
 
           mkdir -p toolchains/clang/linux_arm64
           tar -xzf clang-toolchain-linux_arm64.tar.gz -C toolchains/clang/linux_arm64
+
+      - name: Symlink mold binaries
+        run: |
+          ln -s toolchains/mold/linux_amd64/bin/ld.mold toolchains/clang/linux_amd64/bin/
+          ln -s toolchains/mold/linux_arm64/bin/ld.mold toolchains/clang/linux_arm64/bin/
 
       - name: Commit updated tools
         run: |
