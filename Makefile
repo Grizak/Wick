@@ -7,15 +7,17 @@ GOARCH_HOST := $(shell go env GOARCH)
 DEV_OUT ?= ./dist/wick$(if $(filter windows,$(GOOS_HOST)),.exe,)
 TRIPLE_HOST := $(shell $(ROOT)/scripts/triple.sh $(GOOS_HOST)_$(GOARCH_HOST))
 LLVM_INCLUDE := $(ROOT)/src/internal/llvm/toolchain/include/$(GOOS_HOST)_$(GOARCH_HOST)
-MUSL_TOOLCHAIN := $(ROOT)/toolchains/musl/linux_$(GOARCH_HOST)
-MUSL_CC := $(MUSL_TOOLCHAIN)/bin/$(TRIPLE_HOST)-gcc
-MUSL_CXX := $(MUSL_TOOLCHAIN)/bin/$(TRIPLE_HOST)-g++
+CLANG_TOOLCHAIN := $(ROOT)/toolchains/clang/linux_$(GOARCH_HOST)
+CLANG_CC := $(CLANG_TOOLCHAIN)/bin/clang
+CLANG_CXX := $(CLANG_TOOLCHAIN)/bin/clang++
 PREFIX := $(ROOT)/install/runtime-$(GOOS_HOST)-$(GOARCH_HOST)
+
+GO_EXTRA_COMPILE_FLAGS ?=
 
 # Lazily evaluated, so the script only runs for targets that need it
 LDFLAGS_HOST = $(shell $(ROOT)/scripts/llvm-ldflags.sh $(GOOS_HOST)_$(GOARCH_HOST))
-CC_HOST = $(shell $(ROOT)/scripts/cc.sh $(GOOS_HOST)_$(GOARCH_HOST) $(MUSL_CC) $(CC))
-CXX_HOST = $(shell $(ROOT)/scripts/cxx.sh $(GOOS_HOST)_$(GOARCH_HOST) $(MUSL_CXX) $(CXX))
+CC_HOST = $(shell $(ROOT)/scripts/cc.sh $(GOOS_HOST)_$(GOARCH_HOST) $(CLANG_CC) $(CC))
+CXX_HOST = $(shell $(ROOT)/scripts/cxx.sh $(GOOS_HOST)_$(GOARCH_HOST) $(CLANG_CXX) $(CXX))
 
 ifeq ($(GOOS_HOST),linux)
 GO_LDFLAGS := -X main.version=dev -linkmode=external -extldflags=-static
@@ -38,7 +40,7 @@ dev: build-runtime assets
 	CGO_CFLAGS="-I$(LLVM_INCLUDE) -ffunction-sections -fdata-sections -flto $(CGO_EXTRA_CFLAGS)" \
 	CGO_CXXFLAGS="-I$(LLVM_INCLUDE) -std=c++17 -ffunction-sections -fdata-sections -flto $(CGO_EXTRA_CXXFLAGS)" \
 	CGO_LDFLAGS="$(LDFLAGS_HOST)" \
-	go build -tags "byollvm llvm20" \
+	go build $(GO_EXTRA_COMPILE_FLAGS) -tags "byollvm llvm20" \
 	-ldflags "$(GO_LDFLAGS)" \
 	-o "$(DEV_OUT)" ./src/cmd/wick
 
