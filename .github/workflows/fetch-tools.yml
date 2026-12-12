@@ -357,7 +357,7 @@ jobs:
 
           # Builtins and musl/C++ runtimes from the sysroot
           find "$SYSROOT/lib" -name 'libclang_rt.builtins*.a' -exec cp -v {} "$RES/" \;
-          for lib in libunwind.a libc++.a libc++abi.a libc.a libm.a libdl.a librt.a libpthread.a libcrypt.a libutil.a libxnet.a; do
+          for lib in libunwind.a libc++.a libc++abi.a libc.a libm.a libdl.a librt.a libpthread.a libcrypt.a libutil.a libxnet.a libcxa_thread_atexit_impl.a; do
             f=$(find "$SYSROOT/lib" -maxdepth 1 -name "$lib" | head -n 1)
             if [ -n "$f" ]; then cp -v "$f" "$RES/"; else echo "WARNING: $lib not in $SYSROOT/lib"; fi
           done
