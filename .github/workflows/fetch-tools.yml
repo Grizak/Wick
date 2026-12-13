@@ -506,50 +506,40 @@ jobs:
       image: alpine:latest
 
     steps:
-      - name: Install git (needed by checkout inside Alpine)
-        run: apk add --no-cache git
+      - name: Install tools for checkout and the Rust installer
+        run: apk add --no-cache git curl file bash
 
       - name: Install build dependencies
         run: |
           apk add --no-cache \
             build-base \
-            cmake \
-            ninja \
-            linux-headers \
-            zlib-dev \
-            zlib-static \
-            zstd-dev \
-            zstd-static \
-            openssl-dev \
-            openssl-libs-static \
-            file
+            zlib-dev zlib-static
+
+      - name: Install Rust toolchain
+        run: |
+          curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs \
+            | sh -s -- -y --profile minimal --default-toolchain 1.95.0
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
 
       - name: Clone mold
         run: |
-          # Pin to a release tag here for reproducible builds, e.g. --branch v2.40.4
-          git clone --depth 1 https://github.com/rui314/mold.git mold-src
-
-      - name: Configure
-        working-directory: mold-src
-        run: |
-          cmake -S . -B build -G Ninja \
-            -DCMAKE_BUILD_TYPE=Release \
-            -DCMAKE_INSTALL_PREFIX=/usr/local \
-            -DCMAKE_EXE_LINKER_FLAGS="-static" \
-            -DCMAKE_FIND_LIBRARY_SUFFIXES=".a" \
-            -DBUILD_TESTING=OFF
+          git clone --depth 1 --branch v3.0.0 https://github.com/rui314/mold.git mold-src
 
       - name: Build
         working-directory: mold-src
-        run: cmake --build build --parallel "$(nproc)"
+        env:
+          # Ask rustc for a fully static executable
+          RUSTFLAGS: "-C target-feature=+crt-static"
+        run: cargo build --release
 
       - name: Install into staging directory
         working-directory: mold-src
         run: |
-          cmake --install build --prefix /tmp/staging
+          ./install-mold.sh --help >/dev/null 2>&1 || true
+          PREFIX=/usr DESTDIR="$PWD/staging" ./install-mold.sh
           mkdir -p dist
-          # Copy only the executables (mold plus its ld.mold/ld64.mold/etc. links)
-          cp -a /tmp/staging/bin/. dist/
+          # Copy only the contents of bin/ so the binaries land at the artifact root
+          cp -a staging/usr/bin/. dist/
           ls -la dist
 
       - name: Verify binaries are static
@@ -559,7 +549,7 @@ jobs:
             [ -L "$f" ] && continue
             echo "== $f"
             file "$f"
-            if ldd "$f" 2>&1 | grep -q "not a dynamic executable"; then
+            if file "$f" | grep -Eq "statically linked|static-pie linked"; then
               echo "OK: $f is static"
             else
               echo "ERROR: $f is not static"; ldd "$f" || true; exit 1
@@ -570,7 +560,6 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: mold-static-${{ matrix.arch }}
-          # Uploading "dist/*" places the files at the root of the artifact
           path: mold-src/dist/*
           if-no-files-found: error
           retention-days: 14
@@ -793,7 +782,7 @@ jobs:
             src/internal/llvm/toolchain/include/${{ matrix.platform }}/
 
   commit:
-    needs: [fetch-unix, fetch-windows]
+    needs: [fetch-unix, fetch-windows, build-mold]
     runs-on: [self-hosted, lfs-home]
     permissions:
       contents: write
