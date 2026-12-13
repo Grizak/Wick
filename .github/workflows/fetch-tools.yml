@@ -577,7 +577,7 @@ jobs:
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
-          name: mold-static-${{ matrix.platform }}
+          name: mold-static-${{ matrix.arch }}
           path: mold-static-${{ matrix.platform }}.tar.gz
           if-no-files-found: error
           retention-days: 14
