@@ -876,6 +876,12 @@ jobs:
           mkdir -p toolchains/mold/linux_arm64
           tar -xzf mold-static-linux_arm64/mold-static-linux_arm64.tar.gz -C toolchains/mold/linux_arm64
 
+          chmod +x \
+            toolchains/mold/linux_amd64/bin/mold \
+            toolchains/mold/linux_amd64/bin/ld.mold \
+            toolchains/mold/linux_arm64/bin/mold \
+            toolchains/mold/linux_arm64/bin/ld.mold
+
       - name: Symlink mold binaries
         run: |
           ln -sf ../../../../toolchains/mold/linux_amd64/bin/ld.mold toolchains/clang/linux_amd64/bin/ld.mold
