@@ -499,62 +499,71 @@ jobs:
         include:
           - os: ubuntu-24.04
             arch: x86_64
+            platform: linux/amd64
           - os: ubuntu-24.04-arm
             arch: aarch64
+            platform: linux/arm64
+
     runs-on: ${{ matrix.os }}
-    container:
-      image: alpine:latest
 
     steps:
-      - name: Install tools for checkout and the Rust installer
-        run: apk add --no-cache git curl file bash
-
-      - name: Install build dependencies
-        run: |
-          apk add --no-cache \
-            build-base \
-            zlib-dev zlib-static
-
-      - name: Install Rust toolchain
-        run: |
-          curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs \
-            | sh -s -- -y --profile minimal --default-toolchain 1.95.0
-          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
-
-      - name: Clone mold
-        run: |
-          git clone --depth 1 --branch v3.0.0 https://github.com/rui314/mold.git mold-src
-
-      - name: Build
-        working-directory: mold-src
+      - name: Build mold in Alpine
         env:
-          # Ask rustc for a fully static executable
           RUSTFLAGS: "-C target-feature=+crt-static"
-        run: cargo build --release
-
-      - name: Install into staging directory
-        working-directory: mold-src
         run: |
-          ./install-mold.sh --help >/dev/null 2>&1 || true
-          PREFIX=/usr DESTDIR="$PWD/staging" ./install-mold.sh
-          mkdir -p dist
-          # Copy only the contents of bin/ so the binaries land at the artifact root
-          cp -a staging/usr/bin/. dist/
-          ls -la dist
+          docker run --rm \
+            --platform "${{ matrix.platform }}" \
+            -e RUSTFLAGS \
+            -v "$GITHUB_WORKSPACE:/workspace" \
+            -w /workspace \
+            alpine:latest \
+            sh -euxc '
+              apk add --no-cache \
+                git curl file bash \
+                build-base \
+                zlib-dev zlib-static
 
-      - name: Verify binaries are static
-        working-directory: mold-src/dist
-        run: |
-          for f in *; do
-            [ -L "$f" ] && continue
-            echo "== $f"
-            file "$f"
-            if file "$f" | grep -Eq "statically linked|static-pie linked"; then
-              echo "OK: $f is static"
-            else
-              echo "ERROR: $f is not static"; ldd "$f" || true; exit 1
-            fi
-          done
+              # Install Rust
+              curl --proto "=https" --tlsv1.2 -sSf https://sh.rustup.rs \
+                | sh -s -- -y --profile minimal --default-toolchain 1.95.0
+
+              export PATH="$HOME/.cargo/bin:$PATH"
+
+              # Clone mold
+              git clone --depth 1 --branch v3.0.0 \
+                https://github.com/rui314/mold.git mold-src
+
+              cd mold-src
+
+              # Build
+              cargo build --release
+
+              # Install into staging directory
+              PREFIX=/usr DESTDIR="$PWD/staging" ./install-mold.sh
+
+              mkdir -p dist
+              cp -a staging/usr/bin/. dist/
+
+              # Verify binaries are static
+              cd dist
+
+              for f in *; do
+                [ -L "$f" ] && continue
+
+                echo "== $f"
+                file "$f"
+
+                if file "$f" | grep -Eq "statically linked|static-pie linked"; then
+                  echo "OK: $f is static"
+                else
+                  echo "ERROR: $f is not static"
+                  ldd "$f" || true
+                  exit 1
+                fi
+              done
+
+              ls -la
+            '
 
       - name: Upload artifact
         uses: actions/upload-artifact@v4
