@@ -571,14 +571,14 @@ jobs:
         run: |
           tar --owner=0 --group=0 --numeric-owner \
             -C mold-src/dist \
-            -czf "mold-static-${{ matrix.arch }}.tar.gz" .
-          tar -tzvf "mold-static-${{ matrix.arch }}.tar.gz"
+            -czf "mold-static-${{ matrix.platform }}.tar.gz" .
+          tar -tzvf "mold-static-${{ matrix.platform }}.tar.gz"
 
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
-          name: mold-static-${{ matrix.arch }}
-          path: mold-static-${{ matrix.arch }}.tar.gz
+          name: mold-static-${{ matrix.platform }}
+          path: mold-static-${{ matrix.platform }}.tar.gz
           if-no-files-found: error
           retention-days: 14
 
