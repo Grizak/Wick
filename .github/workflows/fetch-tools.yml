@@ -565,11 +565,18 @@ jobs:
               ls -la
             '
 
+      - name: Package mold (preserve permissions and symlinks)
+        run: |
+          tar --owner=0 --group=0 --numeric-owner \
+            -C mold-src/dist \
+            -czf "mold-static-${{ matrix.arch }}.tar.gz" .
+          tar -tzvf "mold-static-${{ matrix.arch }}.tar.gz"
+
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
           name: mold-static-${{ matrix.arch }}
-          path: mold-src/dist/*
+          path: mold-static-${{ matrix.arch }}.tar.gz
           if-no-files-found: error
           retention-days: 14
 
@@ -846,20 +853,26 @@ jobs:
       - uses: actions/download-artifact@v6
         with:
           name: mold-static-x86_64
-          path: toolchains/mold/linux_amd64/bin
+          path: mold-static-linux_amd64.tar.gz
 
       - uses: actions/download-artifact@v6
         with:
           name: mold-static-aarch64
-          path: toolchains/mold/linux_arm64/bin
+          path: mold-static-linux_arm64.tar.gz
 
-      - name: Extract clang toolchains
+      - name: Extract clang and mold toolchains
         run: |
           mkdir -p toolchains/clang/linux_amd64
           tar -xzf clang-toolchain-linux_amd64.tar.gz -C toolchains/clang/linux_amd64
 
           mkdir -p toolchains/clang/linux_arm64
           tar -xzf clang-toolchain-linux_arm64.tar.gz -C toolchains/clang/linux_arm64
+
+          mkdir -p toolchains/mold/linux_amd64
+          tar -xzf mold-static-linux_amd64.tar.gz -C toolchains/mold/linux_amd64
+
+          mkdir -p toolchains/mold/linux_arm64
+          tar -xzf mold-static-linux_arm64.tar.gz -C toolchains/mold/linux_arm64
 
       - name: Symlink mold binaries
         run: |
