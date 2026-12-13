@@ -500,9 +500,11 @@ jobs:
           - os: ubuntu-24.04
             arch: x86_64
             platform: linux_amd64
+            platform_docker: linux/amd64
           - os: ubuntu-24.04-arm
             arch: aarch64
             platform: linux_arm64
+            platform_docker: linux/arm64
 
     runs-on: ${{ matrix.os }}
 
@@ -512,7 +514,7 @@ jobs:
           RUSTFLAGS: "-C target-feature=+crt-static"
         run: |
           docker run --rm \
-            --platform "${{ matrix.platform }}" \
+            --platform "${{ matrix.platform_docker }}" \
             -e RUSTFLAGS \
             -v "$GITHUB_WORKSPACE:/workspace" \
             -w /workspace \
