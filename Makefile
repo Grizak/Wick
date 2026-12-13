@@ -1,88 +1,75 @@
-.PHONY: release snapshot build clean check package dev test-go assets build-runtime setup test test-e2e
+.PHONY: dev test test-go test-e2e build-runtime assets setup clean \
+        release snapshot package check
 
 ROOT := $(CURDIR)
 export ROOT
-GOOS_HOST := $(shell go env GOOS)
-GOARCH_HOST := $(shell go env GOARCH)
-DEV_OUT ?= ./dist/wick$(if $(filter windows,$(GOOS_HOST)),.exe,)
-TRIPLE_HOST := $(shell $(ROOT)/scripts/triple.sh $(GOOS_HOST)_$(GOARCH_HOST))
-LLVM_INCLUDE := $(ROOT)/src/internal/llvm/toolchain/include/$(GOOS_HOST)_$(GOARCH_HOST)
-CLANG_TOOLCHAIN := $(ROOT)/toolchains/clang/linux_$(GOARCH_HOST)
-CLANG_CC := $(CLANG_TOOLCHAIN)/bin/clang
-CLANG_CXX := $(CLANG_TOOLCHAIN)/bin/clang++
-PREFIX := $(ROOT)/install/runtime-$(GOOS_HOST)-$(GOARCH_HOST)
 
+GOOS_HOST   := $(shell go env GOOS)
+GOARCH_HOST := $(shell go env GOARCH)
+PLATFORM    := $(GOOS_HOST)_$(GOARCH_HOST)
+MODE        ?= dev
+
+DEV_OUT    ?= ./dist/wick$(if $(filter windows,$(GOOS_HOST)),.exe,)
+E2E_BINARY ?= $(DEV_OUT)
+PREFIX     := $(ROOT)/install/runtime-$(PLATFORM)
+
+CLANG_CC  := $(ROOT)/toolchains/clang/linux_$(GOARCH_HOST)/bin/clang
+CLANG_CXX := $(ROOT)/toolchains/clang/linux_$(GOARCH_HOST)/bin/clang++
+
+# Lazily evaluated, so the scripts only run for targets that need them
+CC_HOST  = $(shell $(ROOT)/scripts/cc.sh $(PLATFORM) $(CLANG_CC) $(CC))
+CXX_HOST = $(shell $(ROOT)/scripts/cxx.sh $(PLATFORM) $(CLANG_CXX) $(CXX))
+
+GO_TAGS        := byollvm llvm20
+GO_BUILD_ENV    = CC=$(CC_HOST) CXX=$(CXX_HOST)
 GO_EXTRA_COMPILE_FLAGS ?=
 
-# Lazily evaluated, so the script only runs for targets that need it
-LDFLAGS_HOST = $(shell $(ROOT)/scripts/llvm-ldflags.sh $(GOOS_HOST)_$(GOARCH_HOST))
-CC_HOST = $(shell $(ROOT)/scripts/cc.sh $(GOOS_HOST)_$(GOARCH_HOST) $(CLANG_CC) $(CC))
-CXX_HOST = $(shell $(ROOT)/scripts/cxx.sh $(GOOS_HOST)_$(GOARCH_HOST) $(CLANG_CXX) $(CXX))
-
+GO_LDFLAGS := -X main.version=dev -linkmode=external
 ifeq ($(GOOS_HOST),linux)
-GO_LDFLAGS := -X main.version=dev -linkmode=external -extldflags=-static
-CGO_EXTRA_CFLAGS :=
-CGO_EXTRA_CXXFLAGS :=
-else ifeq ($(GOOS_HOST),windows)
-GO_LDFLAGS := -X main.version=dev -linkmode=external
-CGO_EXTRA_CFLAGS := -DCINDEX_NO_EXPORTS
-CGO_EXTRA_CXXFLAGS := -DCINDEX_NO_EXPORTS
-else
-GO_LDFLAGS := -X main.version=dev -linkmode=external
-CGO_EXTRA_CFLAGS :=
-CGO_EXTRA_CXXFLAGS :=
+GO_LDFLAGS += -extldflags=-static
 endif
 
-dev: build-runtime assets
-	CC=$(CC_HOST) \
-	CXX=$(CXX_HOST) \
-	CGO_ENABLED=1 \
-	CGO_CFLAGS="-I$(LLVM_INCLUDE) -ffunction-sections -fdata-sections -flto $(CGO_EXTRA_CFLAGS)" \
-	CGO_CXXFLAGS="-I$(LLVM_INCLUDE) -std=c++17 -ffunction-sections -fdata-sections -flto $(CGO_EXTRA_CXXFLAGS)" \
-	CGO_LDFLAGS="$(LDFLAGS_HOST)" \
-	go build $(GO_EXTRA_COMPILE_FLAGS) -tags "byollvm llvm20" \
-	-ldflags "$(GO_LDFLAGS)" \
-	-o "$(DEV_OUT)" ./src/cmd/wick
-
-TEST_FLAGS ?= -v ./src/...
-
-test-go: build-runtime assets
-	CC=gcc \
-	CXX=g++ \
-	CGO_ENABLED=1 \
-	CGO_CFLAGS="-I$(LLVM_INCLUDE) -ffunction-sections -fdata-sections -flto" \
-	CGO_CXXFLAGS="-I$(LLVM_INCLUDE) -std=c++17 -ffunction-sections -fdata-sections -flto" \
-	CGO_LDFLAGS="$(LDFLAGS_HOST)" \
-	go test -tags "byollvm llvm20" \
-	 $(TEST_FLAGS)
+TEST_FLAGS ?=
+TEST_PKGS  ?= ./...
 
 GORELEASER_FLAGS ?=
 
-release:
-	goreleaser release --clean $(GORELEASER_FLAGS)
+RUNTIME_BUILD      := $(ROOT)/runtime/build
+RUNTIME_BUILD_FILE := $(RUNTIME_BUILD)/build.ninja
 
-snapshot:
-	goreleaser release --snapshot --clean $(GORELEASER_FLAGS)
+E2E_DIR := $(ROOT)/dist/test
+E2E_BIN := $(E2E_DIR)/e2e
 
-check:
-	goreleaser check $(GORELEASER_FLAGS)
+CGO_ENV := dist/cgo-$(PLATFORM)-$(MODE).env
 
-clean:
-	@test -n "$$ROOT" || { echo "ROOT is not set"; exit 1; }
-	rm -rf "$$ROOT/dist" "$$ROOT/build" "$$ROOT/runtime/build"
+# Targets
 
-package:
-	goreleaser release --skip=publish --clean $(GORELEASER_FLAGS)
+dev: build-runtime assets $(CGO_ENV)
+	$(GO_BUILD_ENV) go build $(GO_EXTRA_COMPILE_FLAGS) \
+		-tags "$(GO_TAGS)" \
+		-ldflags "$(GO_LDFLAGS)" \
+		-o "$(DEV_OUT)" ./src/cmd/wick
 
-setup:
-	git config core.hooksPath .githooks
+$(CGO_ENV): scripts/cgo-flags.sh
+	@mkdir -p $(dir $@)
+	./scripts/cgo-flags.sh $(MODE) $(PLATFORM) $@
+
+-include $(CGO_ENV)
+export CGO_ENABLED CGO_CFLAGS CGO_CXXFLAGS CGO_LDFLAGS
+
+test-go: build-runtime assets $(CGO_ENV)
+	$(GO_BUILD_ENV) go test -tags "$(GO_TAGS)" $(TEST_FLAGS) $(TEST_PKGS)
+
+test-e2e: dev
+	@mkdir -p $(E2E_DIR)
+	go build -o $(E2E_BIN) ./scripts/test/e2e.go
+	$(E2E_BIN) --binary $(E2E_BINARY) --testDir tests/
+
+test: test-go test-e2e
 
 assets:
 	@mkdir -p $(dir $(DEV_OUT))
 	go run ./scripts/prepare-assets.go
-
-RUNTIME_BUILD := $(ROOT)/runtime/build
-RUNTIME_BUILD_FILE := $(RUNTIME_BUILD)/build.ninja
 
 $(RUNTIME_BUILD_FILE): runtime/CMakeLists.txt
 	cmake -S runtime -B $(RUNTIME_BUILD) -G Ninja \
@@ -91,17 +78,28 @@ $(RUNTIME_BUILD_FILE): runtime/CMakeLists.txt
 		-DCMAKE_C_COMPILER_LAUNCHER=sccache \
 		-DCMAKE_CXX_COMPILER_LAUNCHER=sccache \
 		-DCMAKE_BUILD_TYPE=Release \
-		-DCMAKE_INSTALL_PREFIX="$(PREFIX)" \
+		-DCMAKE_INSTALL_PREFIX="$(PREFIX)"
 
 build-runtime: $(RUNTIME_BUILD_FILE)
 	cmake --build $(RUNTIME_BUILD)
 	cmake --install $(RUNTIME_BUILD)
 
-E2E_BINARY ?= $(DEV_OUT)
+setup:
+	git config core.hooksPath .githooks
+	git lfs pull
+	git submodule update --remote "$(ROOT)/third_party/libclang"
 
-test-e2e: dev
-	go build -o $(ROOT)/dist/test/e2e ./scripts/test/e2e.go
-	./dist/test/e2e --binary $(E2E_BINARY) --testDir tests/
+clean:
+	rm -rf "$(ROOT)/dist" "$(ROOT)/build" "$(RUNTIME_BUILD)"
 
-test: test-go test-e2e
-	@echo Success!
+release:
+	goreleaser release --clean $(GORELEASER_FLAGS)
+
+snapshot:
+	goreleaser release --snapshot --clean $(GORELEASER_FLAGS)
+
+package:
+	goreleaser release --skip=publish --clean $(GORELEASER_FLAGS)
+
+check:
+	goreleaser check $(GORELEASER_FLAGS)
