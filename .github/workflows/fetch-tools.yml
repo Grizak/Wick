@@ -863,8 +863,8 @@ jobs:
 
       - name: Symlink mold binaries
         run: |
-          ln -s toolchains/mold/linux_amd64/bin/ld.mold toolchains/clang/linux_amd64/bin/
-          ln -s toolchains/mold/linux_arm64/bin/ld.mold toolchains/clang/linux_arm64/bin/
+          ln -sf ../../../../toolchains/mold/linux_amd64/bin/ld.mold toolchains/clang/linux_amd64/bin/ld.mold
+          ln -sf ../../../../toolchains/mold/linux_arm64/bin/ld.mold toolchains/clang/linux_arm64/bin/ld.mold
 
       - name: Commit updated tools
         run: |
