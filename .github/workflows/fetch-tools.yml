@@ -853,12 +853,12 @@ jobs:
       - uses: actions/download-artifact@v6
         with:
           name: mold-static-x86_64
-          path: mold-static-linux_amd64.tar.gz
+          path: mold-static-linux_amd64
 
       - uses: actions/download-artifact@v6
         with:
           name: mold-static-aarch64
-          path: mold-static-linux_arm64.tar.gz
+          path: mold-static-linux_arm64
 
       - name: Extract clang and mold toolchains
         run: |
@@ -869,10 +869,10 @@ jobs:
           tar -xzf clang-toolchain-linux_arm64.tar.gz -C toolchains/clang/linux_arm64
 
           mkdir -p toolchains/mold/linux_amd64
-          tar -xzf mold-static-linux_amd64.tar.gz -C toolchains/mold/linux_amd64
+          tar -xzf mold-static-linux_amd64/mold-static-linux_amd64.tar.gz -C toolchains/mold/linux_amd64
 
           mkdir -p toolchains/mold/linux_arm64
-          tar -xzf mold-static-linux_arm64.tar.gz -C toolchains/mold/linux_arm64
+          tar -xzf mold-static-linux_arm64/mold-static-linux_arm64.tar.gz -C toolchains/mold/linux_arm64
 
       - name: Symlink mold binaries
         run: |
