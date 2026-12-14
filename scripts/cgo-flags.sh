@@ -23,6 +23,7 @@ fi
 # On Windows (MSYS2), emit a mixed path like D:/a/Wick/Wick/... 
 if command -v cygpath >/dev/null 2>&1; then
   dir=$(cygpath -m "$dir")
+  llvm_include=$(cygpath -m "$llvm_include")
 fi
 
 libs=()
