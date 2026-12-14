@@ -129,7 +129,7 @@ jobs:
         run: |
           git lfs pull --include="src/internal/llvm/toolchain/libc/*,src/internal/llvm/toolchain/lib/windows_amd64/*,src/internal/llvm/toolchain/runtime/,install/"
           # tell git to ignore musl changes (tracked files)
-          git ls-files -z toolchains/musl/ | xargs -0 git update-index --skip-worktree --
+          git ls-files -z toolchains/ | xargs -0 git update-index --skip-worktree --
           git status --porcelain # should be clean
       - name: Join tailnet
         if: env.TS_CLIENT_SECRET != ''
@@ -236,7 +236,7 @@ jobs:
         run: |
           git lfs pull --include="src/internal/llvm/toolchain/libc/*,src/internal/llvm/toolchain/lib/windows_arm64/*,src/internal/llvm/toolchain/runtime/,install/"
           # tell git to ignore musl changes (tracked files)
-          git ls-files -z toolchains/musl/ | xargs -0 git update-index --skip-worktree --
+          git ls-files -z toolchains/ | xargs -0 git update-index --skip-worktree --
           git status --porcelain # should be clean
       - name: Join tailnet
         if: env.TS_CLIENT_SECRET != ''
@@ -338,7 +338,7 @@ jobs:
         run: |
           git lfs pull --include="src/internal/llvm/toolchain/libc/*,src/internal/llvm/toolchain/lib/darwin_arm64/*,src/internal/llvm/toolchain/runtime/,install/"
           # tell git to ignore musl changes (tracked files)
-          git ls-files -z toolchains/musl/ | xargs -0 git update-index --skip-worktree --
+          git ls-files -z toolchains/ | xargs -0 git update-index --skip-worktree --
           git status --porcelain # should be clean
       - name: Join tailnet
         if: env.TS_CLIENT_SECRET != ''
