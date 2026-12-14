@@ -439,6 +439,11 @@ jobs:
           cp build/lib/*.a "$OUT/"
           ls -lh "$OUT/"
 
+          if [[ ${{ runner.os }} == "macOS "]]; then
+            # Remove liblibclang_static.a from the output dir
+            rm -f "$OUT/liblibclang_static.a"
+          fi
+
       - name: Copy musl libc, CRT, and C++ runtime (Linux)
         if: runner.os == 'Linux'
         run: |
