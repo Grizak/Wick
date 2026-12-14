@@ -30,7 +30,7 @@ GO_LDFLAGS += -extldflags=-static
 endif
 
 TEST_FLAGS ?=
-TEST_PKGS  ?= ./...
+TEST_PKGS  ?= ./src/...
 
 GORELEASER_FLAGS ?=
 
@@ -45,7 +45,8 @@ CGO_ENV := dist/cgo-$(PLATFORM)-$(MODE).env
 # Targets
 
 dev: build-runtime assets $(CGO_ENV)
-	$(GO_BUILD_ENV) go build $(GO_EXTRA_COMPILE_FLAGS) \
+	$(GO_BUILD_ENV) \
+	go build $(GO_EXTRA_COMPILE_FLAGS) \
 		-tags "$(GO_TAGS)" \
 		-ldflags "$(GO_LDFLAGS)" \
 		-o "$(DEV_OUT)" ./src/cmd/wick
@@ -58,7 +59,8 @@ $(CGO_ENV): scripts/cgo-flags.sh
 export CGO_ENABLED CGO_CFLAGS CGO_CXXFLAGS CGO_LDFLAGS
 
 test-go: build-runtime assets $(CGO_ENV)
-	$(GO_BUILD_ENV) go test -tags "$(GO_TAGS)" $(TEST_FLAGS) $(TEST_PKGS)
+	$(GO_BUILD_ENV) \
+	go test -tags "$(GO_TAGS)" $(TEST_FLAGS) $(TEST_PKGS)
 
 test-e2e: dev
 	@mkdir -p $(E2E_DIR)
