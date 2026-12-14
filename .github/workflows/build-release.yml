@@ -47,7 +47,7 @@ jobs:
         run: sccache --start-server
 
       - name: Pull LFS objects from Forgejo
-        run: git lfs pull --include="src/internal/llvm/toolchain/libc/*,src/internal/llvm/toolchain/lib/${{ matrix.platform }},src/internal/llvm/toolchain/runtime/,install/,toolchains/musl/${{ matrix.platform }}"
+        run: git lfs pull --include="src/internal/llvm/toolchain/libc/*,src/internal/llvm/toolchain/lib/${{ matrix.platform }},src/internal/llvm/toolchain/runtime/,install/,toolchains/*/${{ matrix.platform }}"
       - name: Export CGO flags
         shell: bash
         run: |
