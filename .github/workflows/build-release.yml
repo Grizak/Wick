@@ -54,7 +54,7 @@ jobs:
           scripts/cgo-flags.sh prod ${{ matrix.platform }} build/cgo-flags.env
 
           # Export the CGO flags to the GitHub Actions environment
-          cat build/cgo-flags.env >> "$GITHUB_ENV"
+          cat build/cgo-flags.env | grep -v "#" >> "$GITHUB_ENV"
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
@@ -168,7 +168,7 @@ jobs:
         shell: bash
         run: |
           scripts/cgo-flags.sh prod ${{ matrix.platform }} build/cgo-flags.env
-          cat build/cgo-flags.env >> "$GITHUB_ENV"
+          cat build/cgo-flags.env | grep -v "#" >> "$GITHUB_ENV"
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
@@ -272,7 +272,7 @@ jobs:
         shell: bash
         run: |
           scripts/cgo-flags.sh prod ${{ matrix.platform }} build/cgo-flags.env
-          cat build/cgo-flags.env >> "$GITHUB_ENV"
+          cat build/cgo-flags.env | grep -v "#" >> "$GITHUB_ENV"
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
@@ -360,7 +360,7 @@ jobs:
         shell: bash
         run: |
           scripts/cgo-flags.sh prod ${{ matrix.platform }} build/cgo-flags.env
-          cat build/cgo-flags.env >> "$GITHUB_ENV"
+          cat build/cgo-flags.env | grep -v "#" >> "$GITHUB_ENV"
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
