@@ -11,6 +11,7 @@ on:
 jobs:
   build-linux:
     strategy:
+      fail-fast: false
       matrix:
         include:
           - os: ubuntu-24.04
@@ -167,7 +168,7 @@ jobs:
       - name: Export CGO flags
         shell: bash
         run: |
-          scripts/cgo-flags.sh prod ${{ matrix.platform }} build/cgo-flags.env
+          scripts/cgo-flags.sh prod windows_amd64 build/cgo-flags.env
           cat build/cgo-flags.env | grep -v "#" >> "$GITHUB_ENV"
       - uses: actions/setup-go@v5
         with:
@@ -271,7 +272,7 @@ jobs:
       - name: Export CGO flags
         shell: bash
         run: |
-          scripts/cgo-flags.sh prod ${{ matrix.platform }} build/cgo-flags.env
+          scripts/cgo-flags.sh prod windows_arm64 build/cgo-flags.env
           cat build/cgo-flags.env | grep -v "#" >> "$GITHUB_ENV"
       - uses: actions/setup-go@v5
         with:
@@ -359,7 +360,7 @@ jobs:
       - name: Export CGO flags
         shell: bash
         run: |
-          scripts/cgo-flags.sh prod ${{ matrix.platform }} build/cgo-flags.env
+          scripts/cgo-flags.sh prod darwin_arm64 build/cgo-flags.env
           cat build/cgo-flags.env | grep -v "#" >> "$GITHUB_ENV"
       - uses: actions/setup-go@v5
         with:
