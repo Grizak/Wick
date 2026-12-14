@@ -11,6 +11,7 @@ on:
 jobs:
   build-linux:
     strategy:
+      fail-fast: false
       matrix:
         include:
           - os: ubuntu-24.04
@@ -46,16 +47,15 @@ jobs:
         run: sccache --start-server
 
       - name: Pull LFS objects from Forgejo
-        run: git lfs pull --include="src/internal/llvm/toolchain/libc/*,src/internal/llvm/toolchain/lib/${{ matrix.platform }},src/internal/llvm/toolchain/runtime/,install/,toolchains/musl/${{ matrix.platform }}"
-      - name: Export LLVM link flags
-        env:
-          PLATFORM: ${{ matrix.platform }}
-          ARCH: ${{ matrix.arch }}
+        run: git lfs pull --include="src/internal/llvm/toolchain/libc/*,src/internal/llvm/toolchain/lib/${{ matrix.platform }},src/internal/llvm/toolchain/runtime/,install/,toolchains/*/${{ matrix.platform }}"
+      - name: Export CGO flags
         shell: bash
         run: |
-          key="LLVM_LDFLAGS_LINUX_${ARCH^^}"
-          value="$(scripts/llvm-ldflags.sh "$PLATFORM")"
-          printf '%s=%s\n' "$key" "$value" >> "$GITHUB_ENV"
+          # Run the script to get the CGO flags for the current platform
+          scripts/cgo-flags.sh prod ${{ matrix.platform }} build/cgo-flags.env
+
+          # Export the CGO flags to the GitHub Actions environment
+          cat build/cgo-flags.env | grep -v "#" >> "$GITHUB_ENV"
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
@@ -129,7 +129,7 @@ jobs:
         run: |
           git lfs pull --include="src/internal/llvm/toolchain/libc/*,src/internal/llvm/toolchain/lib/windows_amd64/*,src/internal/llvm/toolchain/runtime/,install/"
           # tell git to ignore musl changes (tracked files)
-          git ls-files -z toolchains/musl/ | xargs -0 git update-index --skip-worktree --
+          git ls-files -z toolchains/ | xargs -0 git update-index --skip-worktree --
           git status --porcelain # should be clean
       - name: Join tailnet
         if: env.TS_CLIENT_SECRET != ''
@@ -165,10 +165,11 @@ jobs:
           Add-Content $env:GITHUB_ENV "CC=$clangBin\clang.exe"
           Add-Content $env:GITHUB_ENV "CXX=$clangBin\clang++.exe"
 
-      - name: Export LLVM link flags
+      - name: Export CGO flags
         shell: bash
         run: |
-          echo "LLVM_LDFLAGS_WINDOWS_AMD64=$(scripts/llvm-ldflags.sh windows_amd64)" >> "$GITHUB_ENV"
+          scripts/cgo-flags.sh prod windows_amd64 build/cgo-flags.env
+          cat build/cgo-flags.env | grep -v "#" >> "$GITHUB_ENV"
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
@@ -235,7 +236,7 @@ jobs:
         run: |
           git lfs pull --include="src/internal/llvm/toolchain/libc/*,src/internal/llvm/toolchain/lib/windows_arm64/*,src/internal/llvm/toolchain/runtime/,install/"
           # tell git to ignore musl changes (tracked files)
-          git ls-files -z toolchains/musl/ | xargs -0 git update-index --skip-worktree --
+          git ls-files -z toolchains/ | xargs -0 git update-index --skip-worktree --
           git status --porcelain # should be clean
       - name: Join tailnet
         if: env.TS_CLIENT_SECRET != ''
@@ -268,10 +269,11 @@ jobs:
           Add-Content $env:GITHUB_PATH $clangBin
           Add-Content $env:GITHUB_ENV "CC=$clangBin\clang.exe"
           Add-Content $env:GITHUB_ENV "CXX=$clangBin\clang++.exe"
-      - name: Export LLVM link flags
+      - name: Export CGO flags
         shell: bash
         run: |
-          echo "LLVM_LDFLAGS_WINDOWS_ARM64=$(scripts/llvm-ldflags.sh windows_arm64)" >> "$GITHUB_ENV"
+          scripts/cgo-flags.sh prod windows_arm64 build/cgo-flags.env
+          cat build/cgo-flags.env | grep -v "#" >> "$GITHUB_ENV"
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
@@ -336,7 +338,7 @@ jobs:
         run: |
           git lfs pull --include="src/internal/llvm/toolchain/libc/*,src/internal/llvm/toolchain/lib/darwin_arm64/*,src/internal/llvm/toolchain/runtime/,install/"
           # tell git to ignore musl changes (tracked files)
-          git ls-files -z toolchains/musl/ | xargs -0 git update-index --skip-worktree --
+          git ls-files -z toolchains/ | xargs -0 git update-index --skip-worktree --
           git status --porcelain # should be clean
       - name: Join tailnet
         if: env.TS_CLIENT_SECRET != ''
@@ -355,10 +357,11 @@ jobs:
 
       - name: Start sccache
         run: sccache --start-server
-      - name: Export LLVM link flags
+      - name: Export CGO flags
         shell: bash
         run: |
-          echo "LLVM_LDFLAGS_DARWIN_ARM64=$(scripts/llvm-ldflags.sh darwin_arm64)" >> "$GITHUB_ENV"
+          scripts/cgo-flags.sh prod darwin_arm64 build/cgo-flags.env
+          cat build/cgo-flags.env | grep -v "#" >> "$GITHUB_ENV"
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod

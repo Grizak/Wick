@@ -49,7 +49,7 @@ jobs:
         run: |
           sudo apt install make
 
-      - uses: actions/setup-go@v4
+      - uses: actions/setup-go@v7
         with:
           go-version: 1.26
 

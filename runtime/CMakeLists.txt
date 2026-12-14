@@ -24,7 +24,14 @@ target_include_directories(wick_runtime PUBLIC
 set_target_properties(wick_runtime PROPERTIES POSITION_INDEPENDENT_CODE ON)
 
 if(NOT MSVC)
-    target_compile_options(wick_runtime PRIVATE -Wall -Wextra -O2)
+  target_compile_options(wick_runtime PRIVATE
+    -Wall -Wextra -O2
+    # Never emit glibc-only __*_chk symbols.
+    # Runtime must link statically with musl / freestanding libc.
+    # -U must come first to undef Ubuntu's default -D_FORTIFY_SOURCE=2
+    -U_FORTIFY_SOURCE
+    -D_FORTIFY_SOURCE=0
+  )
 endif()
 
 install(TARGETS wick_runtime ARCHIVE DESTINATION lib)
