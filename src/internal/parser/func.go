@@ -80,6 +80,9 @@ func (p *Parser) parseParams() []ast.NodeParam {
 	if token.Type != types.TokenCloseParen {
 		for {
 			param := p.parseParam()
+			if param == nil {
+				return params
+			}
 			params = append(params, *param)
 
 			hasComma := p.tryConsume(types.TokenComma)
