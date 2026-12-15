@@ -92,7 +92,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          for bin in $(find dist -type f -name wick); do
+          while IFS= read -r -d '' bin; do
             echo "== $bin"
             READELF=readelf; OBJDUMP=objdump
             if [[ "$bin" == *arm64* ]]; then
@@ -102,7 +102,7 @@ jobs:
             $READELF -d "$bin" | grep -E 'NEEDED|RPATH|RUNPATH' || true
             echo "max GLIBC symbol version:"
             $OBJDUMP -T "$bin" | grep -o 'GLIBC_[0-9.]*' | sort -uV | tail -1 || true
-          done
+          done < <(find dist -type f -name wick -print0)
       - name: Stage release assets
         run: |
           mkdir -p release-assets repo-packages
@@ -398,14 +398,14 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          for bin in $(find dist -type f -name wick); do
+          while IFS= read -r -d '' bin; do
             echo "== $bin"
             otool -L "$bin" || echo "::warning::otool failed on $bin"
             # Fail if anything points at Homebrew or other non-system paths
             if otool -L "$bin" | grep -E '/opt/homebrew|/usr/local/'; then
               echo "::warning::non-system dependency found in $bin"
             fi
-          done
+          done < <(find dist -type f -name wick -print0)
       - name: Stage release assets
         run: |
           mkdir -p release-assets
@@ -436,7 +436,7 @@ jobs:
       - name: Create checksums
         run: |
           cd dist
-          sha256sum * > checksums.txt
+          sha256sum -- * > checksums.txt
 
       - name: Find previous v release
         id: previous-release
