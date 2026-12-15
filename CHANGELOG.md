@@ -2,6 +2,22 @@
 
 ## [Unreleased]
 
+## [v5.1.7] - 2026-12-15
+
+- Update the linguist config to make github not see a bunch of header files I didn't write
+
+## [v5.1.6] - 2026-12-14
+
+- Updates to the internal toolchain that is used to make builds faster
+
+## [v5.1.5] - 2026-12-8
+
+- Bugfix for nil pointer dereference in types.go
+
+## [v5.1.4] - 2026-12-7
+
+- Bugfix for panic
+
 ## [v5.1.3] - 2026-12-7
 
 - Update release workflow to let github generate release notes

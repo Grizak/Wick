@@ -1,0 +1,7 @@
+fn argc(): int {
+  return wick_argc()
+}
+
+fn argv(): string {
+  return wick_argv()
+}

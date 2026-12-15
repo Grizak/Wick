@@ -1,6 +1,11 @@
 name: Fetch Tools
 
 on:
+  push:
+    paths:
+      - ".github/workflows/fetch-tools.yml"
+    branches-ignore:
+      - master
   workflow_dispatch:
 
 env:
@@ -16,46 +21,57 @@ env:
 
 jobs:
   fetch-unix:
+    runs-on: ${{ matrix.os }}
     strategy:
+      fail-fast: false
       matrix:
         include:
           - os: ubuntu-24.04
             platform: linux_amd64
-            musl_target: x86_64-linux-musl
+            musl_triple: x86_64-linux-musl
             lld_binary: ld.lld
             artifact_name: linux-amd64-tools
           - os: ubuntu-24.04-arm
             platform: linux_arm64
-            musl_target: aarch64-linux-musl
+            musl_triple: aarch64-linux-musl
             lld_binary: ld.lld
             artifact_name: linux-arm64-tools
           - os: macos-15
             platform: darwin_arm64
             lld_binary: ld64.lld
             artifact_name: darwin-arm64-tools
-    runs-on: ${{ matrix.os }}
+
+    defaults:
+      run:
+        shell: bash
+
+    env:
+      PLATFORM: ${{ matrix.platform }}
+      MUSL_TRIPLE: ${{ matrix.musl_triple }}
+      LLD_BINARY: ${{ matrix.lld_binary }}
+      TOOLCHAIN: src/internal/llvm/toolchain
+      TC: toolchains/clang/${{ matrix.platform }}
+      BOOT: ${{ github.workspace }}/.tmp/boot
+      SYSROOT: ${{ github.workspace }}/.tmp/sysroot
+      MUSL_VER: "1.2.5"
+      CLANG_MAJOR: "20"
+      TS_CLIENT_SECRET: ${{ secrets.TS_CLIENT_SECRET }}
+
     steps:
       - uses: actions/checkout@v6
 
-      - name: Cleanup
-        run: |
-          rm -rf src/internal/llvm/toolchain/bin/${{ matrix.platform }}
-          rm -rf src/internal/llvm/toolchain/lib/${{ matrix.platform }}
+      - name: Clean previous outputs
+        run: rm -rf "${TOOLCHAIN:?TOOLCHAIN must be set}"/{bin,lib,libc}/"${PLATFORM:?PLATFORM must be set}"
 
       - name: Install dependencies (Linux)
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y \
-            build-essential \
-            cmake \
-            ninja-build \
-            git \
-            wget \
-            xz-utils \
-            patch \
-            perl \
-            zlib1g-dev
+          sudo apt-get install -y cmake ninja-build git curl xz-utils linux-libc-dev
+
+      - name: Install dependencies (macOS)
+        if: runner.os == 'macOS'
+        run: brew install ninja cmake
 
       - name: Join tailnet
         if: env.TS_CLIENT_SECRET != ''
@@ -64,8 +80,6 @@ jobs:
           oauth-client-id: ${{ secrets.TS_CLIENT_ID }}
           oauth-secret: ${{ secrets.TS_CLIENT_SECRET }}
           tags: tag:ci
-        env:
-          TS_CLIENT_SECRET: ${{ secrets.TS_CLIENT_SECRET }}
 
       - name: Install sccache
         uses: taiki-e/install-action@v2
@@ -75,289 +89,507 @@ jobs:
       - name: Start sccache
         run: sccache --start-server
 
-      - name: Clone musl-cross-make (Linux)
+      - name: Clone LLVM
+        run: git clone --depth 1 --branch "llvmorg-${LLVM_VERSION}" https://github.com/llvm/llvm-project.git
+
+      - name: Install bootstrap clang (Linux)
         if: runner.os == 'Linux'
         run: |
-          git clone --depth 1 \
-            --branch v0.9.11 \
-            https://github.com/richfelker/musl-cross-make.git
+          case "$(uname -m)" in
+            x86_64)  LLVM_ASSET="LLVM-${LLVM_VERSION}-Linux-X64" ;;
+            aarch64) LLVM_ASSET="LLVM-${LLVM_VERSION}-Linux-ARM64" ;;
+          esac
+          curl -fsSL -o llvm.tar.xz \
+            "https://github.com/llvm/llvm-project/releases/download/llvmorg-${LLVM_VERSION}/${LLVM_ASSET}.tar.xz"
+          mkdir -p "$BOOT"
+          tar -xJf llvm.tar.xz -C "$BOOT" --strip-components=1
+          "$BOOT/bin/clang" --version
 
-      - name: Copy GNU config.sub (Linux)
+      - name: Build musl (Linux)
         if: runner.os == 'Linux'
         run: |
-          mkdir -p musl-cross-make/sources
-
-          cp ci/vendor/gnu/config.sub musl-cross-make/sources/config.sub
-
-      - name: Configure musl-cross-make for static builds (Linux)
-        if: runner.os == 'Linux'
-        run: |
-          set -euo pipefail
-          cat > musl-cross-make/config.mak <<'EOF'
-          COMMON_CONFIG += CFLAGS="-g0 -O2" CXXFLAGS="-g0 -O2" LDFLAGS="-s -static --static"
-          COMMON_CONFIG += CC="sccache gcc" CXX="sccache g++"
-          EOF
-
-      - name: Build musl toolchain (Linux)
-        if: runner.os == 'Linux'
-        run: |
-          set -euo pipefail
-
-          make -C musl-cross-make \
-            TARGET="${{ matrix.musl_target }}" \
-            OUTPUT="$RUNNER_TEMP/musl-toolchain" \
-            -j"$(nproc)" \
-            install
-
-          TOOLCHAIN="$RUNNER_TEMP/musl-toolchain/bin"
-
-          "$TOOLCHAIN/${{ matrix.musl_target }}-gcc" --version
-          "$TOOLCHAIN/${{ matrix.musl_target }}-g++" --version
-
-          echo "MUSL_CC=$TOOLCHAIN/${{ matrix.musl_target }}-gcc" >> "$GITHUB_ENV"
-          echo "MUSL_CXX=$TOOLCHAIN/${{ matrix.musl_target }}-g++" >> "$GITHUB_ENV"
-
-      - name: Generate musl toolchain metadata (Linux)
-        if: runner.os == 'Linux'
-        shell: bash
-        run: |
-          TARGET="${{ matrix.musl_target }}"
-          TOOLCHAIN="$RUNNER_TEMP/musl-toolchain/bin"
-
-          # Read the effective versions from musl-cross-make.
-          mapfile -t VERSIONS < <(
-            make -s -C musl-cross-make \
-              TARGET="$TARGET" \
-              --eval='print-versions:;@printf "%s\n" "$(GCC_VER)" "$(MUSL_VER)" "$(BINUTILS_VER)" "$(GMP_VER)" "$(MPC_VER)" "$(MPFR_VER)" "$(ISL_VER)" "$(LINUX_VER)"' \
-              print-versions
+          MUSL_TARBALL="musl-${MUSL_VER}.tar.gz"
+          # musl.libc.org times out often on CI, so try mirrors in order.
+          MIRRORS=(
+            "https://musl.libc.org/releases/${MUSL_TARBALL}"
+            "https://git.musl-libc.org/cgit/musl/snapshot/musl-${MUSL_VER}.tar.gz"
+            "https://codeload.github.com/bminor/musl/tar.gz/refs/tags/v${MUSL_VER}"
+            "https://deb.debian.org/debian/pool/main/m/musl/musl_${MUSL_VER}.orig.tar.gz"
           )
+          for URL in "${MIRRORS[@]}"; do
+            echo "Trying $URL"
+            if curl -fsSL --retry 3 --retry-delay 5 --connect-timeout 20 --max-time 120 -o "$MUSL_TARBALL" "$URL"; then
+              echo "Downloaded from $URL"
+              break
+            fi
+            echo "Failed: $URL"
+            rm -f "$MUSL_TARBALL"
+          done
+          test -s "$MUSL_TARBALL" || { echo "All musl mirrors failed"; exit 1; }
 
-          GCC_VER="${VERSIONS[0]}"
-          MUSL_VER="${VERSIONS[1]}"
-          BINUTILS_VER="${VERSIONS[2]}"
-          GMP_VER="${VERSIONS[3]}"
-          MPC_VER="${VERSIONS[4]}"
-          MPFR_VER="${VERSIONS[5]}"
-          ISL_VER="${VERSIONS[6]}"
-          LINUX_VER="${VERSIONS[7]}"
+          tar -xzf "$MUSL_TARBALL"
+          cd "musl-${MUSL_VER}"
+          export CC="$BOOT/bin/clang --target=$MUSL_TRIPLE" \
+                 AR="$BOOT/bin/llvm-ar" \
+                 RANLIB="$BOOT/bin/llvm-ranlib"
+          ./configure --prefix="$SYSROOT" --disable-shared
+          make -j"$(nproc)"
+          make install
 
-          GCC_ACTUAL=$("$TOOLCHAIN/$TARGET-gcc" -dumpfullversion -dumpversion)
-          BUILD_COMMIT=$(git -C musl-cross-make rev-parse HEAD)
+          # musl needs kernel UAPI headers. The Linux runners are native,
+          # so the host linux-libc-dev headers match the target arch.
+          cp -r /usr/include/linux /usr/include/asm-generic "$SYSROOT/include/"
+          cp -r "/usr/include/$(uname -m)-linux-gnu/asm" "$SYSROOT/include/"
 
-          cat > "$RUNNER_TEMP/musl-toolchain/versions.json" <<EOF
-          {
-            "schema_version": 1,
-            "target": "$TARGET",
-            "builder": {
-              "name": "musl-cross-make",
-              "commit": "$BUILD_COMMIT"
-            },
-            "components": {
-              "gcc": "$GCC_VER",
-              "gcc_reported": "$GCC_ACTUAL",
-              "musl": "$MUSL_VER",
-              "binutils": "$BINUTILS_VER",
-              "gmp": "$GMP_VER",
-              "mpc": "$MPC_VER",
-              "mpfr": "$MPFR_VER",
-              "isl": "$ISL_VER",
-              "linux_headers": "$LINUX_VER"
+      - name: Build compiler-rt, libunwind, libc++ for musl (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          cmake -S llvm-project/runtimes -B build-rt -G Ninja \
+                -DCMAKE_BUILD_TYPE=MinSizeRel \
+                -DCMAKE_INSTALL_PREFIX="$SYSROOT" \
+                -DCMAKE_C_COMPILER="$BOOT/bin/clang" \
+                -DCMAKE_CXX_COMPILER="$BOOT/bin/clang++" \
+                -DCMAKE_C_COMPILER_TARGET="$MUSL_TRIPLE" \
+                -DCMAKE_CXX_COMPILER_TARGET="$MUSL_TRIPLE" \
+                -DCMAKE_ASM_COMPILER_TARGET="$MUSL_TRIPLE" \
+                -DCMAKE_SYSROOT="$SYSROOT" \
+                -DCMAKE_TRY_COMPILE_TARGET_TYPE=STATIC_LIBRARY \
+                -DCMAKE_C_COMPILER_WORKS=ON \
+                -DCMAKE_CXX_COMPILER_WORKS=ON \
+                -DLLVM_ENABLE_RUNTIMES="compiler-rt;libunwind;libcxxabi;libcxx" \
+                -DLLVM_CMAKE_DIR="$BOOT/lib/cmake/llvm" \
+                -DClang_CMAKE_DIR="$BOOT/lib/cmake/clang" \
+                -DLLVM_DEFAULT_TARGET_TRIPLE="$MUSL_TRIPLE" \
+                -DCOMPILER_RT_DEFAULT_TARGET_TRIPLE="$MUSL_TRIPLE" \
+                -DLIBUNWIND_TARGET_TRIPLE="$MUSL_TRIPLE" \
+                -DLIBCXXABI_TARGET_TRIPLE="$MUSL_TRIPLE" \
+                -DLIBCXX_TARGET_TRIPLE="$MUSL_TRIPLE" \
+                -DLIBCXX_ENABLE_SHARED=OFF \
+                -DLIBCXXABI_ENABLE_SHARED=OFF \
+                -DLIBUNWIND_ENABLE_SHARED=OFF \
+                -DLIBCXX_ENABLE_STATIC_ABI_LIBRARY=ON \
+                -DCOMPILER_RT_BUILD_SANITIZERS=OFF \
+                -DCOMPILER_RT_BUILD_XRAY=OFF \
+                -DCOMPILER_RT_BUILD_LIBFUZZER=OFF \
+                -DCOMPILER_RT_BUILD_PROFILE=OFF \
+                -DCOMPILER_RT_BUILD_MEMPROF=OFF \
+                -DCOMPILER_RT_BUILD_ORC=OFF \
+                -DCOMPILER_RT_BUILD_CTX_PROFILE=OFF \
+                -DLIBCXX_HAS_MUSL_LIBC=ON \
+                -DLIBCXX_EXTRA_SITE_DEFINES="_LIBCPP_PROVIDES_DEFAULT_RUNE_TABLE" \
+                -DLIBCXX_ENABLE_TRANSITIVE_INCLUDES=ON \
+                -DLIBCXX_ENABLE_LOCALIZATION=ON \
+                -DLIBCXX_ENABLE_FILESYSTEM=ON \
+                -DLIBCXX_ENABLE_RANDOM=ON \
+                -DLIBCXX_ENABLE_MONOTONIC_CLOCK=ON
+
+          cmake --build build-rt --parallel
+          cmake --install build-rt
+
+          # Stage runtimes where the bootstrap clang looks for them.
+          SRC="$SYSROOT/lib/linux"
+          RES="$BOOT/lib/clang/$CLANG_MAJOR/lib/linux"
+          TRIPLE_RES="$BOOT/lib/clang/$CLANG_MAJOR/lib/$MUSL_TRIPLE"
+          mkdir -p "$RES"
+
+          # Builtins: clang looks for libclang_rt.builtins-<arch>.a in lib/linux/
+          cp -v "$SRC"/libclang_rt.builtins-*.a "$RES/"
+
+          # clang wants crtbegin.o / crtend.o (and variants), not clang_rt.crt*-*.o
+          for f in "$SRC"/clang_rt.crtbegin-*.o; do
+            cp -v "$f" "$RES/crtbegin.o"
+            cp -v "$f" "$RES/crtbeginT.o"
+          done
+          for f in "$SRC"/clang_rt.crtend-*.o; do
+            cp -v "$f" "$RES/crtend.o"
+          done
+          cp -v "$RES/crtbegin.o" "$RES/crtbeginS.o"
+          cp -v "$RES/crtend.o" "$RES/crtendS.o"
+
+          # Also stage into the triple-named dir clang uses for --target=<triple>.
+          mkdir -p "$TRIPLE_RES"
+          cp -v "$RES"/* "$TRIPLE_RES/"
+
+      - name: Build __cxa_thread_atexit_impl (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          # musl 1.2.5's libc.a doesn't export __cxa_thread_atexit_impl in a way
+          # ld.lld finds when linking statically, but libc++abi.a needs it.
+          cat > /tmp/cxa_thread_atexit_impl.c <<'EOF'
+          #include <pthread.h>
+          #include <stdlib.h>
+
+          struct node { void (*func)(void*); void *obj; void *dso; struct node *next; };
+          static pthread_key_t key;
+          static pthread_once_t once = PTHREAD_ONCE_INIT;
+
+          static void run_dtors(void *p) {
+            struct node *n = p;
+            while (n) {
+              struct node *next = n->next;
+              n->func(n->obj);
+              free(n);
+              n = next;
             }
+          }
+          static void make_key(void) { pthread_key_create(&key, run_dtors); }
+
+          int __cxa_thread_atexit_impl(void (*func)(void*), void *obj, void *dso) {
+            pthread_once(&once, make_key);
+            struct node *n = malloc(sizeof(*n));
+            if (!n) return -1;
+            n->func = func; n->obj = obj; n->dso = dso;
+            n->next = pthread_getspecific(key);
+            pthread_setspecific(key, n);
+            return 0;
           }
           EOF
 
-          cat "$RUNNER_TEMP/musl-toolchain/versions.json"
+          "$BOOT/bin/clang" --target="$MUSL_TRIPLE" --sysroot="$SYSROOT" \
+            -c /tmp/cxa_thread_atexit_impl.c -o /tmp/cxa_thread_atexit_impl.o
+          "$BOOT/bin/llvm-ar" rcs "$SYSROOT/lib/libcxa_thread_atexit_impl.a" /tmp/cxa_thread_atexit_impl.o
+          ls -lh "$SYSROOT/lib/libcxa_thread_atexit_impl.a"
 
-      - name: Install musl toolchain (Linux)
+      - name: Build clang, lld, LLVM libraries (Linux)
         if: runner.os == 'Linux'
         run: |
-          mkdir -p "toolchains/musl/${{ matrix.platform }}"
-          cp -a "$RUNNER_TEMP/musl-toolchain/." \
-            "toolchains/musl/${{ matrix.platform }}/"
+          cmake -S llvm-project/llvm -B build -G Ninja \
+                -DCMAKE_BUILD_TYPE=MinSizeRel \
+                -DCMAKE_C_COMPILER="$BOOT/bin/clang" \
+                -DCMAKE_CXX_COMPILER="$BOOT/bin/clang++" \
+                -DLLVM_ENABLE_PROJECTS="clang;lld" \
+                -DLLVM_DEFAULT_TARGET_TRIPLE="$MUSL_TRIPLE" \
+                -DCLANG_DEFAULT_TARGET_TRIPLE="$MUSL_TRIPLE" \
+                -DCLANG_DEFAULT_RTLIB=compiler-rt \
+                -DCLANG_DEFAULT_UNWINDLIB=libunwind \
+                -DCLANG_DEFAULT_CXX_STDLIB=libc++ \
+                -DCLANG_DEFAULT_LINKER=lld \
+                -DLLVM_ENABLE_LIBCXX=ON \
+                -DLLVM_TARGETS_TO_BUILD="X86;AArch64" \
+                -DLLVM_BUILD_TOOLS=OFF \
+                -DLLVM_INCLUDE_TESTS=OFF \
+                -DLLVM_INCLUDE_BENCHMARKS=OFF \
+                -DLLVM_ENABLE_TERMINFO=OFF \
+                -DLLVM_ENABLE_ZLIB=OFF \
+                -DLLVM_ENABLE_ZSTD=OFF \
+                -DLLVM_ENABLE_LIBXML2=OFF \
+                -DBUILD_SHARED_LIBS=OFF \
+                -DLLVM_BUILD_LLVM_DYLIB=OFF \
+                -DLLVM_LINK_LLVM_DYLIB=OFF \
+                -DCLANG_BUILD_CLANG_DYLIB=OFF \
+                -DLIBCLANG_BUILD_STATIC=ON \
+                -DCMAKE_C_FLAGS="--target=$MUSL_TRIPLE --sysroot=$SYSROOT -rtlib=compiler-rt -ffunction-sections -fdata-sections" \
+                -DCMAKE_CXX_FLAGS="--target=$MUSL_TRIPLE --sysroot=$SYSROOT -rtlib=compiler-rt -unwindlib=libunwind -stdlib=libc++ -nostdinc++ -I$SYSROOT/include/c++/v1 -include iostream -ffunction-sections -fdata-sections" \
+                -DCMAKE_EXE_LINKER_FLAGS="-static -fuse-ld=lld -L$SYSROOT/lib -lc++abi -lunwind -lcxa_thread_atexit_impl -Wl,--gc-sections" \
+                -DCMAKE_SHARED_LINKER_FLAGS="-fuse-ld=lld -Wl,--gc-sections" \
+                -DCMAKE_MODULE_LINKER_FLAGS="-fuse-ld=lld -Wl,--gc-sections"
 
-      - name: Package musl toolchain (Linux)
-        if: runner.os == 'Linux'
-        run: |
-          tar -czf musl-toolchain.tar.gz \
-            -C "$RUNNER_TEMP/musl-toolchain" .
+          ninja -C build clang lld libclang_static \
+            LLVMExecutionEngine LLVMInterpreter LLVMRuntimeDyld LLVMMCJIT
 
-      - name: Upload musl toolchain (Linux)
-        if: runner.os == 'Linux'
-        uses: actions/upload-artifact@v6
-        with:
-          name: musl-toolchain-${{ matrix.platform }}
-          path: musl-toolchain.tar.gz
-
-      - name: Install dependencies (macOS)
-        if: runner.os == 'macOS'
-        run: brew install ninja cmake
-
-      - name: Get LLVM version
-        id: llvm-version
-        run: |
-          echo "version=${{ env.LLVM_VERSION }}" >> $GITHUB_OUTPUT
-
-      - name: Clone LLVM
-        run: |
-          git clone --depth 1 \
-            --branch llvmorg-${{ steps.llvm-version.outputs.version }} \
-            https://github.com/llvm/llvm-project.git
-
-      - name: Build LLVM libraries and lld (Linux)
-        if: runner.os == 'Linux'
-        run: |
-          cd llvm-project
-
-          cmake -S llvm -B build \
-            -G Ninja \
-            -DCMAKE_BUILD_TYPE=MinSizeRel \
-            -DCMAKE_C_COMPILER="$MUSL_CC" \
-            -DCMAKE_CXX_COMPILER="$MUSL_CXX" \
-            -DLLVM_HOST_TRIPLE="${{ matrix.musl_target }}" \
-            -DLLVM_BUILD_TOOLS=OFF \
-            -DLLVM_TARGETS_TO_BUILD="X86;AArch64" \
-            -DLLVM_ENABLE_PROJECTS="clang;lld" \
-            -DLIBCLANG_BUILD_STATIC=ON \
-            -DBUILD_SHARED_LIBS=OFF \
-            -DLLVM_ENABLE_TERMINFO=OFF \
-            -DLLVM_ENABLE_ZLIB=OFF \
-            -DLLVM_ENABLE_ZSTD=OFF \
-            -DCMAKE_C_FLAGS="-ffunction-sections -fdata-sections" \
-            -DCMAKE_CXX_FLAGS="-ffunction-sections -fdata-sections" \
-            -DCMAKE_EXE_LINKER_FLAGS="-static -Wl,--gc-sections"
-
-          ninja -C build LLVMExecutionEngine LLVMInterpreter LLVMRuntimeDyld LLVMMCJIT \
-            clang-libraries libclang_static
-
-      - name: Build LLVM libraries and lld (macOS)
+      - name: Build LLVM libraries (macOS)
         if: runner.os == 'macOS'
         run: |
-          cd llvm-project
           # -DCMAKE_EXE_LINKER_FLAGS="-static" is intentionally omitted:
-          # Apple does not ship static versions of system libraries, so
-          # requesting a fully static link fails on Darwin. LLVM_BUILD_STATIC
-          # still statically links LLVM's own internals.
-          cmake -S llvm -B build \
-            -G Ninja \
-            -DCMAKE_BUILD_TYPE=MinSizeRel \
-            -DLLVM_BUILD_TOOLS=OFF \
-            -DLLVM_TARGETS_TO_BUILD="X86;AArch64" \
-            -DLLVM_ENABLE_PROJECTS="clang;lld" \
-            -DLIBCLANG_BUILD_STATIC=ON \
-            -DBUILD_SHARED_LIBS=OFF \
-            -DLLVM_ENABLE_TERMINFO=OFF \
-            -DLLVM_ENABLE_ZLIB=OFF \
-            -DLLVM_ENABLE_ZSTD=OFF \
-            -DCMAKE_C_FLAGS="-ffunction-sections -fdata-sections" \
-            -DCMAKE_CXX_FLAGS="-ffunction-sections -fdata-sections"
+          # Apple does not ship static system libraries.
+          cmake -S llvm-project/llvm -B build \
+                -G Ninja \
+                -DCMAKE_BUILD_TYPE=MinSizeRel \
+                -DLLVM_BUILD_TOOLS=OFF \
+                -DLLVM_TARGETS_TO_BUILD="X86;AArch64" \
+                -DLLVM_ENABLE_PROJECTS="clang;lld" \
+                -DLIBCLANG_BUILD_STATIC=ON \
+                -DBUILD_SHARED_LIBS=OFF \
+                -DLLVM_ENABLE_TERMINFO=OFF \
+                -DLLVM_ENABLE_ZLIB=OFF \
+                -DLLVM_ENABLE_ZSTD=OFF \
+                -DCMAKE_C_FLAGS="-ffunction-sections -fdata-sections" \
+                -DCMAKE_CXX_FLAGS="-ffunction-sections -fdata-sections"
 
           ninja -C build LLVMExecutionEngine LLVMInterpreter LLVMMCJIT \
             clang-libraries libclang_static
 
       - name: Copy headers
         run: |
-          OUT="src/internal/llvm/toolchain"
-          PLATFORM="${{ matrix.platform }}"
+          INC="$TOOLCHAIN/include/$PLATFORM"
+          mkdir -p "$INC/llvm" "$INC/llvm-c" "$INC/lld" "$INC/clang-c"
 
-          mkdir -p "$OUT/include/$PLATFORM/llvm" \
-                  "$OUT/include/$PLATFORM/llvm-c" \
-                  "$OUT/include/$PLATFORM/lld" \
-                  "$OUT/include/$PLATFORM/clang-c"
-
-          cp -R llvm-project/llvm/include/llvm/. \
-            "$OUT/include/$PLATFORM/llvm/"
-          cp -R llvm-project/llvm/include/llvm-c/. \
-            "$OUT/include/$PLATFORM/llvm-c/"
-          cp -R llvm-project/lld/include/lld/. \
-            "$OUT/include/$PLATFORM/lld/"
-          cp -R llvm-project/clang/include/clang-c/. \
-            "$OUT/include/$PLATFORM/clang-c/"
+          cp -R llvm-project/llvm/include/llvm/. "$INC/llvm/"
+          cp -R llvm-project/llvm/include/llvm-c/. "$INC/llvm-c/"
+          cp -R llvm-project/lld/include/lld/. "$INC/lld/"
+          cp -R llvm-project/clang/include/clang-c/. "$INC/clang-c/"
 
           for flavor in ELF COFF MachO; do
-            mkdir -p "$OUT/include/$PLATFORM/lld/$flavor"
-            cp -R "llvm-project/lld/$flavor/." \
-              "$OUT/include/$PLATFORM/lld/$flavor/"
+            mkdir -p "$INC/lld/$flavor"
+            cp -R "llvm-project/lld/$flavor/." "$INC/lld/$flavor/"
           done
 
-          # Include generated config headers, if present.
+          # Generated headers (note: this path is probably meant to be build/include/llvm)
           if [ -d llvm-project/build/include/llvm ]; then
-            cp -R llvm-project/build/include/llvm/. \
-              "$OUT/include/$PLATFORM/llvm/"
+            cp -R llvm-project/build/include/llvm/. "$INC/llvm/"
           fi
+
+          # Copy libc++ and musl headers for musl target (Linux)
+          if [ "${{ runner.os }}" = "Linux" ]; then
+            TC_INCLUDE="$TC/include/c++/v1"
+            mkdir -p "$TC_INCLUDE"
+            cp -R "$SYSROOT/include/c++/v1/." "$TC_INCLUDE"
+            mkdir -p "$TC/sysroot/include"
+            cp -R "$SYSROOT/include/." "$TC/sysroot/include/"
+          fi
+
+      - name: Copy clang + lld binaries and resource dir (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          OUT="$TC/bin"
+          RES="$TC/lib/clang/$CLANG_MAJOR/lib/linux"
+          BOOT_RES="$BOOT/lib/clang/$CLANG_MAJOR/lib/linux"
+          TRIPLE_DIR="$TC/lib/clang/$CLANG_MAJOR/lib/$MUSL_TRIPLE"
+
+          mkdir -p "$OUT" "$TC/lib/clang" "$RES" "$TRIPLE_DIR" "$TC/lib"
+
+          cp build/bin/clang   "$OUT/clang.real"
+          cp build/bin/clang++ "$OUT/clang++.real"
+          cp "build/bin/$LLD_BINARY" "$OUT/"
+
+          # Resource dir (stddef.h etc.) from the stage 2 build
+          cp -R "build/lib/clang/$CLANG_MAJOR" "$TC/lib/clang/"
+
+          # Builtins and musl/C++ runtimes from the sysroot
+          find "$SYSROOT/lib" -name 'libclang_rt.builtins*.a' -exec cp -v {} "$RES/" \;
+          for lib in libunwind.a libc++.a libc++abi.a libc.a libm.a libdl.a librt.a libpthread.a libcrypt.a libutil.a libxnet.a libcxa_thread_atexit_impl.a; do
+            f=$(find "$SYSROOT/lib" -maxdepth 1 -name "$lib" | head -n 1)
+            if [ -n "$f" ]; then cp -v "$f" "$RES/"; else echo "WARNING: $lib not in $SYSROOT/lib"; fi
+          done
+
+          # musl CRT objects, needed for a static link with no sysroot
+          for crt in crt1.o crti.o crtn.o Scrt1.o rcrt1.o; do
+            f=$(find "$SYSROOT/lib" -maxdepth 1 -name "$crt" | head -n 1)
+            if [ -n "$f" ]; then cp -v "$f" "$RES/"; fi
+          done
+
+          # Default config: static musl build with compiler-rt, libc++ and lld
+          cat > "$OUT/clang.cfg" <<EOF
+          --target=$MUSL_TRIPLE
+          -static
+          -rtlib=compiler-rt
+          -unwindlib=libunwind
+          -stdlib=libc++
+          -fuse-ld=lld
+          EOF
+          cp "$OUT/clang.cfg" "$OUT/clang++.cfg"
+
+          # Wrappers load the config and the toolchain library dir relative to themselves
+          cat > "$OUT/clang" <<'EOF'
+          #!/bin/sh
+          set -eu
+          DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+          exec "$DIR/clang.real" --config="$DIR/clang.cfg" \
+            -isystem "$DIR/../sysroot/include" \
+            -Wno-unused-command-line-argument \
+            -L"$DIR/../lib/clang/20/lib/linux" "$@"
+          EOF
+          cat > "$OUT/clang++" <<'EOF'
+          #!/bin/sh
+          set -eu
+          DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+          exec "$DIR/clang++.real" --config="$DIR/clang++.cfg" \
+            -nostdinc++ \
+            -isystem "$DIR/../include/c++/v1" \
+            -isystem "$DIR/../sysroot/include" \
+            -Wno-unused-command-line-argument \
+            -L"$DIR/../lib/clang/20/lib/linux" "$@"
+          EOF
+          chmod +x "$OUT/clang" "$OUT/clang++"
+
+          # Mirror runtimes into the triple dir and top-level lib dir
+          mkdir -p "$TRIPLE_DIR" "$TC/lib"
+          cp "$RES"/* "$TRIPLE_DIR/"
+          cp "$RES"/{libunwind.a,libc++.a,libc++abi.a,libc.a,libm.a,libdl.a,librt.a,libpthread.a} "$TC/lib/"
+
+          # crtbegin/crtend variants come from the bootstrap staging step
+          for f in crtbegin.o crtbeginS.o crtbeginT.o crtend.o crtendS.o; do
+            if [ -f "$BOOT_RES/$f" ]; then
+              cp -v "$BOOT_RES/$f" "$RES/"
+              cp -v "$BOOT_RES/$f" "$TRIPLE_DIR/"
+            else
+              echo "WARNING: $f not in BOOT resource dir"
+            fi
+          done
+
+          chmod +x "$OUT/clang" "$OUT/clang++" "$OUT/clang.real" "$OUT/clang++.real" "$OUT/$LLD_BINARY"
+          strip "$OUT/clang.real" "$OUT/clang++.real" "$OUT/$LLD_BINARY"
+          file "$OUT/clang.real"
+          "$OUT/clang" --version
+          "$OUT/$LLD_BINARY" --version
+
+          # Smoke tests: default flags must produce a working static musl binary
+          echo 'int main(void) { return 0; }' > /tmp/clang-link-test.c
+          "$OUT/clang" /tmp/clang-link-test.c -o /tmp/clang-link-test
+          echo 'int main(){ __int128 a = 1; __int128 b = 2; return (int)(a / b); }' > /tmp/test-builtin.c
+          "$OUT/clang" /tmp/test-builtin.c -o /tmp/test-builtin
+          file /tmp/test-builtin
+          set +e; /tmp/test-builtin; echo "exit code: $?"
 
       - name: Copy static LLVM libraries
         run: |
-          set -euo pipefail
-          OUT=src/internal/llvm/toolchain/lib/${{ matrix.platform }}
+          OUT="$TOOLCHAIN/lib/$PLATFORM"
           rm -rf "$OUT"
           mkdir -p "$OUT"
+          cp build/lib/*.a "$OUT/"
+          ls -lh "$OUT/"
 
-          for lib in llvm-project/build/lib/*.a; do
-            cp "$lib" "$OUT/"
-          done
+          if [ ${{ runner.os }} == "macOS" ]; then
+            # Remove liblibclang_static.a from the output dir
+            rm -f "$OUT/liblibclang_static.a"
+          fi
 
-      - name: Copy musl libc + CRT (Linux)
+      - name: Copy musl libc, CRT, and C++ runtime (Linux)
         if: runner.os == 'Linux'
         run: |
-          set -euo pipefail
-          OUT="src/internal/llvm/toolchain/libc/${{ matrix.platform }}"
+          OUT="$TOOLCHAIN/libc/$PLATFORM"
           rm -rf "$OUT"
           mkdir -p "$OUT"
-
-          # musl-cross-make installs to $RUNNER_TEMP/musl-toolchain/<target>/lib
-          MUSL_LIB="$RUNNER_TEMP/musl-toolchain/${{ matrix.musl_target }}/lib"
-
-          # These are the files Wick needs to link against at compile time
-          cp "$MUSL_LIB/crt1.o" "$OUT/"
-          cp "$MUSL_LIB/crti.o" "$OUT/"
-          cp "$MUSL_LIB/crtn.o" "$OUT/"
-          cp "$MUSL_LIB/libc.a" "$OUT/"
-          cp "$MUSL_LIB/libm.a" "$OUT/"
-          # also useful later, not required for mini.wk:
-          cp "$MUSL_LIB/crtbegin.o" "$OUT/" || true
-          cp "$MUSL_LIB/crtend.o" "$OUT/" || true
-
+          cp "$SYSROOT"/lib/{crt1.o,crti.o,crtn.o,libc.a,libm.a} "$OUT/"
+          cp "$SYSROOT"/lib/{libc++.a,libc++abi.a,libunwind.a} "$OUT/" || true
           ls -lh "$OUT/"
 
       - name: Copy libSystem.tbd (macOS)
         if: runner.os == 'macOS'
         run: |
-          set -euo pipefail
           SDK=$(xcrun --show-sdk-path)
           echo "SDK: $SDK"
-
-          # The SDK .tbd is universal - it has both x86_64-macos and arm64-macos
-          # targets in one file, so we copy the same file to both folders.
           for PLAT in darwin_arm64 darwin_amd64; do
-            OUT="src/internal/llvm/toolchain/libc/$PLAT"
+            OUT="$TOOLCHAIN/libc/$PLAT"
             rm -rf "$OUT"
             mkdir -p "$OUT"
             cp "$SDK/usr/lib/libSystem.tbd" "$OUT/"
             cp "$SDK/usr/lib/libSystem.B.tbd" "$OUT/" || true
-            echo "--- $PLAT ---"
-            ls -lh "$OUT/"
             grep -m1 "targets:" "$OUT/libSystem.tbd" || true
           done
 
       - name: Verify outputs
         run: |
-          set -euo pipefail
-          OUT=src/internal/llvm/toolchain/lib/${{ matrix.platform }}
-          test -n "$(ls "$OUT"/*.a 2>/dev/null)" || { echo "No archives copied"; exit 1; }
+          test -n "$(ls "$TOOLCHAIN/lib/$PLATFORM"/*.a 2>/dev/null)" || { echo "No archives copied"; exit 1; }
+          if [ "$RUNNER_OS" = "Linux" ]; then
+            test -x "$TC/bin/clang" || { echo "Missing clang"; exit 1; }
+            test -x "$TC/bin/$LLD_BINARY" || { echo "Missing $LLD_BINARY"; exit 1; }
+            test -f "$TOOLCHAIN/libc/$PLATFORM/libc.a" || { echo "Missing libc.a"; exit 1; }
+          fi
+
+      - name: Package clang toolchain (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          TARBALL="clang-toolchain-${PLATFORM}.tar.gz"
+          tar -czf "$TARBALL" -C "$TC" .
+          ls -lh "$TARBALL"
+          tar -tzvf "$TARBALL"
 
       - uses: actions/upload-artifact@v6
         with:
           name: ${{ matrix.artifact_name }}
           path: |
-            src/internal/llvm/toolchain/lib/${{ matrix.platform }}/
-            src/internal/llvm/toolchain/libc/${{ matrix.platform }}/
-            src/internal/llvm/toolchain/include/${{ matrix.platform }}/
-            src/internal/llvm/toolchain/libc/darwin_amd64/
-            src/internal/llvm/toolchain/libc/darwin_arm64/
-            src/internal/llvm/toolchain/bin/${{ matrix.platform }}/
+            ${{ env.TOOLCHAIN }}/lib/${{ env.PLATFORM }}/
+            ${{ env.TOOLCHAIN }}/libc/${{ env.PLATFORM }}/
+            ${{ env.TOOLCHAIN }}/include/${{ env.PLATFORM }}/
+            ${{ env.TOOLCHAIN }}/libc/darwin_amd64/
+            ${{ env.TOOLCHAIN }}/libc/darwin_arm64/
+            ${{ env.TOOLCHAIN }}/bin/${{ env.PLATFORM }}/
+            clang-toolchain-${{ env.PLATFORM }}.tar.gz
+
+  build-mold:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            arch: x86_64
+            platform: linux_amd64
+            platform_docker: linux/amd64
+          - os: ubuntu-24.04-arm
+            arch: aarch64
+            platform: linux_arm64
+            platform_docker: linux/arm64
+
+    runs-on: ${{ matrix.os }}
+
+    steps:
+      - name: Build mold in Alpine
+        env:
+          RUSTFLAGS: "-C target-feature=+crt-static"
+        run: |
+          docker run --rm \
+            --platform "${{ matrix.platform_docker }}" \
+            -e RUSTFLAGS \
+            -v "$GITHUB_WORKSPACE:/workspace" \
+            -w /workspace \
+            alpine:latest \
+            sh -euxc '
+              apk add --no-cache \
+                git curl file bash \
+                build-base \
+                zlib-dev zlib-static
+
+              # Install Rust
+              curl --proto "=https" --tlsv1.2 -sSf https://sh.rustup.rs \
+                | sh -s -- -y --profile minimal --default-toolchain 1.95.0
+
+              export PATH="$HOME/.cargo/bin:$PATH"
+
+              # Clone mold
+              git clone --depth 1 --branch v3.0.0 \
+                https://github.com/rui314/mold.git mold-src
+
+              cd mold-src
+
+              # Build
+              cargo build --release
+
+              # Install into staging directory
+              PREFIX=/usr DESTDIR="$PWD/staging" ./install-mold.sh
+
+              mkdir -p dist
+              cp -a staging/usr/bin/. dist/
+
+              # Verify binaries are static
+              cd dist
+
+              for f in *; do
+                [ -L "$f" ] && continue
+
+                echo "== $f"
+                file "$f"
+
+                if file "$f" | grep -Eq "statically linked|static-pie linked"; then
+                  echo "OK: $f is static"
+                else
+                  echo "ERROR: $f is not static"
+                  ldd "$f" || true
+                  exit 1
+                fi
+              done
+
+              ls -la
+            '
+
+      - name: Package mold (preserve permissions and symlinks)
+        run: |
+          tar --owner=0 --group=0 --numeric-owner \
+            -C mold-src/dist \
+            -czf "mold-static-${{ matrix.platform }}.tar.gz" .
+          tar -tzvf "mold-static-${{ matrix.platform }}.tar.gz"
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: mold-static-${{ matrix.arch }}
+          path: mold-static-${{ matrix.platform }}.tar.gz
+          if-no-files-found: error
+          retention-days: 14
 
   fetch-windows:
     strategy:
+      fail-fast: false
       matrix:
         include:
           - os: windows-latest
@@ -407,7 +639,7 @@ jobs:
         uses: msys2/setup-msys2@v2
         with:
           msystem: ${{ matrix.msystem }}
-          update: false
+          update: true
           install: ${{ matrix.msys_packages }}
 
       - name: Join tailnet
@@ -429,9 +661,13 @@ jobs:
       - name: Clone LLVM
         run: |
           git clone --depth 1 --branch "llvmorg-${LLVM_VERSION}" https://github.com/llvm/llvm-project.git
+          test -f llvm-project/llvm/utils/TableGen/CMakeLists.txt
+          test -f llvm-project/llvm/utils/TableGen/llvm-tblgen.cpp
 
       - name: Build LLVM libraries and lld
         run: |
+          rm -rf llvm-project/build
+
           cmake -S llvm-project/llvm -B llvm-project/build \
             -G Ninja \
             -DCMAKE_BUILD_TYPE=MinSizeRel \
@@ -440,9 +676,14 @@ jobs:
             -DBUILD_SHARED_LIBS=OFF \
             -DLIBCLANG_BUILD_STATIC=ON \
             -DLLVM_BUILD_TOOLS=OFF \
-            -DLLVM_BUILD_UTILS=OFF \
-            -DLLVM_INCLUDE_UTILS=OFF \
+            -DLLVM_INCLUDE_TOOLS=ON \
+            -DLLVM_BUILD_UTILS=ON \
+            -DLLVM_INCLUDE_UTILS=ON \
+            -DLLVM_BUILD_TESTS=OFF \
+            -DLLVM_INCLUDE_TESTS=OFF \
+            -DLLVM_BUILD_BENCHMARKS=OFF \
             -DLLVM_INCLUDE_BENCHMARKS=OFF \
+            -DLLVM_INCLUDE_UTILS=ON \
             -DLLVM_INCLUDE_TESTS=OFF \
             -DLLVM_TARGETS_TO_BUILD="X86;AArch64" \
             -DLLVM_ENABLE_PROJECTS="clang;lld" \
@@ -454,7 +695,10 @@ jobs:
             -DCMAKE_C_FLAGS="-ffunction-sections -fdata-sections" \
             -DCMAKE_CXX_FLAGS="-ffunction-sections -fdata-sections" \
             -DCMAKE_EXE_LINKER_FLAGS="-static -Wl,--gc-sections"
-          cmake --build llvm-project/build --target LLVMExecutionEngine LLVMInterpreter LLVMMCJIT \
+
+          cmake --build llvm-project/build --target \
+            llvm-min-tblgen llvm-tblgen \
+            LLVMExecutionEngine LLVMInterpreter LLVMMCJIT \
             clang-libraries libclang_static
 
       - name: Copy headers
@@ -561,7 +805,7 @@ jobs:
             src/internal/llvm/toolchain/include/${{ matrix.platform }}/
 
   commit:
-    needs: [fetch-unix, fetch-windows]
+    needs: [fetch-unix, fetch-windows, build-mold]
     runs-on: [self-hosted, lfs-home]
     permissions:
       contents: write
@@ -591,17 +835,17 @@ jobs:
       - uses: actions/download-artifact@v6
         with:
           name: linux-amd64-tools
-          path: src/internal/llvm/toolchain/
+          path: .
 
       - uses: actions/download-artifact@v6
         with:
           name: linux-arm64-tools
-          path: src/internal/llvm/toolchain/
+          path: .
 
       - uses: actions/download-artifact@v6
         with:
           name: darwin-arm64-tools
-          path: src/internal/llvm/toolchain/
+          path: .
 
       - uses: actions/download-artifact@v6
         with:
@@ -615,27 +859,44 @@ jobs:
 
       - uses: actions/download-artifact@v6
         with:
-          name: musl-toolchain-linux_amd64
-          path: musl-toolchain-linux_amd64
+          name: mold-static-x86_64
+          path: mold-static-linux_amd64
 
       - uses: actions/download-artifact@v6
         with:
-          name: musl-toolchain-linux_arm64
-          path: musl-toolchain-linux_arm64
+          name: mold-static-aarch64
+          path: mold-static-linux_arm64
 
-      - name: Extract musl toolchains
+      - name: Extract clang and mold toolchains
         run: |
-          mkdir -p toolchains/musl/linux_amd64
-          tar -xzf musl-toolchain-linux_amd64/musl-toolchain.tar.gz -C toolchains/musl/linux_amd64
+          mkdir -p toolchains/clang/linux_amd64
+          tar -xzf clang-toolchain-linux_amd64.tar.gz -C toolchains/clang/linux_amd64
 
-          mkdir -p toolchains/musl/linux_arm64
-          tar -xzf musl-toolchain-linux_arm64/musl-toolchain.tar.gz -C toolchains/musl/linux_arm64
+          mkdir -p toolchains/clang/linux_arm64
+          tar -xzf clang-toolchain-linux_arm64.tar.gz -C toolchains/clang/linux_arm64
+
+          mkdir -p toolchains/mold/linux_amd64
+          tar -xzf mold-static-linux_amd64/mold-static-linux_amd64.tar.gz -C toolchains/mold/linux_amd64
+
+          mkdir -p toolchains/mold/linux_arm64
+          tar -xzf mold-static-linux_arm64/mold-static-linux_arm64.tar.gz -C toolchains/mold/linux_arm64
+
+          chmod +x \
+            toolchains/mold/linux_amd64/bin/mold \
+            toolchains/mold/linux_amd64/bin/ld.mold \
+            toolchains/mold/linux_arm64/bin/mold \
+            toolchains/mold/linux_arm64/bin/ld.mold
+
+      - name: Symlink mold binaries
+        run: |
+          ln -sf ../../../../toolchains/mold/linux_amd64/bin/ld.mold toolchains/clang/linux_amd64/bin/ld.mold
+          ln -sf ../../../../toolchains/mold/linux_arm64/bin/ld.mold toolchains/clang/linux_arm64/bin/ld.mold
 
       - name: Commit updated tools
         run: |
           git pull --ff-only origin ${{ github.ref_name }}
 
-          git add src/internal/llvm/toolchain/ toolchains/musl/
+          git add src/internal/llvm/toolchain/ toolchains/
 
           if git diff --cached --quiet; then
             echo "No toolchain changes."

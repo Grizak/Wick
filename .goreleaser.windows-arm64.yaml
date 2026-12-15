@@ -12,12 +12,8 @@ builds:
     goarch: [arm64]
     tags: [byollvm, llvm20]
     env:
-      - CGO_ENABLED=1
       - CC={{ .Env.CC }}
       - CXX={{ .Env.CXX }}
-      - "CGO_CFLAGS=-I{{ .Env.PROJECT_ROOT }}/src/internal/llvm/toolchain/include/windows_arm64 -flto -DCINDEX_NO_EXPORTS"
-      - "CGO_CXXFLAGS=-I{{ .Env.PROJECT_ROOT }}/src/internal/llvm/toolchain/include/windows_arm64 -std=c++17 -flto -DCINDEX_NO_EXPORTS"
-      - CGO_LDFLAGS={{ .Env.LLVM_LDFLAGS_WINDOWS_ARM64 }}
     ldflags:
       - "-s -w"
       - "-X main.version=v{{ .Version }}"
