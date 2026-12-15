@@ -61,7 +61,7 @@ jobs:
       - uses: actions/checkout@v6
 
       - name: Clean previous outputs
-        run: rm -rf "$TOOLCHAIN"/{bin,lib,libc}/"$PLATFORM"
+        run: rm -rf "${TOOLCHAIN:?TOOLCHAIN must be set}"/{bin,lib,libc}/"${PLATFORM:?PLATFORM must be set}"
 
       - name: Install dependencies (Linux)
         if: runner.os == 'Linux'
