@@ -1,3 +1,4 @@
-fn main() {
+fn main(): int {
   wick_println("hello");
+  return 0;
 }
