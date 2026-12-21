@@ -10,6 +10,26 @@ import (
 	"github.com/Grizak/Wick/src/internal/types"
 )
 
+func TestSpecializationIdentity(t *testing.T) {
+	tests := []struct {
+		name string
+		typ  types.Type
+		want string
+	}{
+		{name: "primitive", typ: &typesys.StringType{}, want: "string"},
+		{name: "pointer", typ: &typesys.PointerType{PointsTo: &typesys.Int32Type{}}, want: "*i32"},
+		{name: "array", typ: &typesys.ArrayType{ElementType: &typesys.Float64Type{}, Length: 4}, want: "[4]float"},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			if got := specializationIdentity(test.typ); got != test.want {
+				t.Errorf("specializationIdentity() = %q, want %q", got, test.want)
+			}
+		})
+	}
+}
+
 func TestCloneSpecializedFunctionDeclSubstitutesScopedBodyTypes(t *testing.T) {
 	source := `fn outer<T>(value: T): T {
 	let local: T = value

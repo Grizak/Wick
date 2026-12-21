@@ -447,6 +447,20 @@ func specializeFunctionType(fnType *typesys.FunctionType, typeArgs map[string]ty
 	return &specialized
 }
 
+func specializationIdentity(typ types.Type) string {
+	if typ == nil {
+		return "<nil>"
+	}
+	switch typ := typ.(type) {
+	case *typesys.PointerType:
+		return "*" + specializationIdentity(typ.PointsTo)
+	case *typesys.ArrayType:
+		return fmt.Sprintf("[%d]%s", typ.Length, specializationIdentity(typ.ElementType))
+	default:
+		return typ.Name()
+	}
+}
+
 func substituteGenericType(typ types.Type, typeArgs map[string]types.Type) types.Type {
 	switch typ := typ.(type) {
 	case *typesys.TypeParameter:
