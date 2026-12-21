@@ -66,6 +66,20 @@ func TestParseRuntimeHeadersRejectsUnsupportedFunctionTypes(t *testing.T) {
 	}
 }
 
+func TestResolveRuntimeHeaderPathUsesRegisteredHeader(t *testing.T) {
+	dir := t.TempDir()
+	header := filepath.Join(dir, "runtime.h")
+	headerPaths := map[string]string{header: header}
+
+	got, ok := resolveRuntimeHeaderPath("runtime.h", headerPaths)
+	if !ok {
+		t.Fatal("runtime header location was not resolved")
+	}
+	if got != header {
+		t.Fatalf("resolved header = %q, want %q", got, header)
+	}
+}
+
 func BenchmarkParseRuntimeHeaders(b *testing.B) {
 	dir := b.TempDir()
 	headers := map[string]string{

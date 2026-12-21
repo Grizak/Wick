@@ -430,7 +430,11 @@ func (tc *TypeChecker) parseFunctionTypeSignature(typeName string, typeParams []
 	if returnType == nil {
 		return nil
 	}
-	return &FunctionType{ParamTypes: paramTypes, ReturnType: returnType}
+	return &FunctionType{
+		ParamTypes: paramTypes,
+		ReturnType: returnType,
+		Defaults:   make([]*ast.NodeExpression, len(paramTypes)),
+	}
 }
 
 func TryCoerce(from, to types.Type) bool {

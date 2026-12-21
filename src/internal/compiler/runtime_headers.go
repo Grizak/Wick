@@ -24,7 +24,7 @@ func parseRuntimeHeaders(includeDir string) ([]ast.NodeExtern, error) {
 	sort.Strings(files)
 
 	// Create a translation unit that includes each runtime header.
-	headerPaths := make(map[string]struct{}, len(files))
+	headerPaths := make(map[string]string, len(files))
 	var source strings.Builder
 	for _, file := range files {
 		absPath, err := filepath.Abs(file)
@@ -32,7 +32,7 @@ func parseRuntimeHeaders(includeDir string) ([]ast.NodeExtern, error) {
 			return nil, fmt.Errorf("resolve runtime header %q: %w", file, err)
 		}
 		absPath = filepath.Clean(absPath)
-		headerPaths[absPath] = struct{}{}
+		headerPaths[absPath] = absPath
 		fmt.Fprintf(&source, "#include %q\n", absPath)
 	}
 
@@ -71,16 +71,12 @@ func parseRuntimeHeaders(includeDir string) ([]ast.NodeExtern, error) {
 		}
 
 		file, line, column := cursor.Location()
-		absFile, err := filepath.Abs(file)
-		if err != nil {
-			walkErr = fmt.Errorf("resolve declaration location %q: %w", file, err)
-			return libclang.ChildVisit_Break
-		}
-		if _, isRuntimeHeader := headerPaths[filepath.Clean(absFile)]; !isRuntimeHeader {
+		runtimeHeader, isRuntimeHeader := resolveRuntimeHeaderPath(file, headerPaths)
+		if !isRuntimeHeader {
 			return libclang.ChildVisit_Recurse
 		}
 
-		function, err := externFromCursor(cursor, file, line, column)
+		function, err := externFromCursor(cursor, runtimeHeader, line, column)
 		if err != nil {
 			walkErr = err
 			return libclang.ChildVisit_Break
@@ -91,7 +87,7 @@ func parseRuntimeHeaders(includeDir string) ([]ast.NodeExtern, error) {
 			if previous != signature {
 				walkErr = fmt.Errorf(
 					"%s:%d: conflicting declarations for runtime function %q",
-					file, line, function.Name,
+					runtimeHeader, line, function.Name,
 				)
 				return libclang.ChildVisit_Break
 			}
@@ -107,6 +103,33 @@ func parseRuntimeHeaders(includeDir string) ([]ast.NodeExtern, error) {
 		return nil, walkErr
 	}
 	return functions, nil
+}
+
+func resolveRuntimeHeaderPath(file string, headerPaths map[string]string) (string, bool) {
+	absFile, err := filepath.Abs(file)
+	if err == nil {
+		absFile = filepath.Clean(absFile)
+		if headerPath, exists := headerPaths[absFile]; exists {
+			return headerPath, true
+		}
+	}
+
+	for headerPath := range headerPaths {
+		if absFile != "" && strings.EqualFold(absFile, headerPath) {
+			return headerPath, true
+		}
+		if strings.EqualFold(filepath.Base(file), filepath.Base(headerPath)) {
+			return headerPath, true
+		}
+
+		locationInfo, locationErr := os.Stat(absFile)
+		headerInfo, headerErr := os.Stat(headerPath)
+		if locationErr == nil && headerErr == nil && os.SameFile(locationInfo, headerInfo) {
+			return headerPath, true
+		}
+	}
+
+	return "", false
 }
 
 func externFromCursor(

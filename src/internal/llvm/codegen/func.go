@@ -363,7 +363,7 @@ func (g *Generator) instantiateGenericFunction(
 	}
 	typeArgNames := make([]string, len(fd.TypeParams))
 	for i, param := range fd.TypeParams {
-		typeArgNames[i] = typeArgs[param].Name()
+		typeArgNames[i] = specializationIdentity(typeArgs[param])
 	}
 	key := programPath(program) + "|" + decl.Name + "|" + strings.Join(typeArgNames, ",")
 	if sym, ok := g.genericFunctions[key]; ok {
