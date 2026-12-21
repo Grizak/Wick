@@ -87,6 +87,60 @@ fn main(): i32 {
 	}
 }
 
+func TestGenericDefaultCanResolveLaterOrdinaryFunction(t *testing.T) {
+	source := `fn generic<T>(value: i64 = seed()): i64 {
+	return value
+}
+fn seed(): i64 {
+	return 7
+}
+fn main(): i32 {
+	let value = generic<string>()
+	return 0
+}`
+	lex := lexer.NewLexer(source, "main.wk")
+	tokens := make(chan types.LexerResult, 4096)
+	go lex.Tokenize(tokens)
+	program, diagnostics := parser.NewParser().Parse(tokens, ".")
+	if len(diagnostics) > 0 {
+		var err error
+		for _, diagnostic := range diagnostics {
+			err = errors.Join(err, diagnostic.Err)
+		}
+		t.Fatalf("parse test program: %v", err)
+	}
+	if diagnostics := analysis.NewAnalyzer().CheckProgram(&program); len(diagnostics) > 0 {
+		var err error
+		for _, diagnostic := range diagnostics {
+			err = errors.Join(err, diagnostic.Err)
+		}
+		t.Fatalf("analyze test program: %v", err)
+	}
+
+	ctx := llvm.NewContext()
+	defer ctx.Dispose()
+	mod := ctx.NewModule("main.wk")
+	defer mod.Dispose()
+	builder := ctx.NewBuilder()
+	defer builder.Dispose()
+
+	target, err := target.NewTarget("linux/amd64")
+	if err != nil {
+		t.Fatalf("create target: %v", err)
+	}
+	if err := NewGenerator(&program).Generate(mod, target, builder, ctx); err != nil {
+		t.Fatalf("generate LLVM module: %v", err)
+	}
+
+	ir := mod.String()
+	if !strings.Contains(ir, "wick_main_generic_generic_") {
+		t.Fatalf("generated IR has no specialized generic function:\n%s", ir)
+	}
+	if !strings.Contains(ir, "call i64 @wick_main_seed") {
+		t.Errorf("generic default did not call seed:\n%s", ir)
+	}
+}
+
 func TestGenericInitializerUsesSpecializedReturnType(t *testing.T) {
 	source := `fn main(): i32 {
 	let message: string = identity<string>("initialized")

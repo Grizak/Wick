@@ -29,14 +29,27 @@ func (g *Generator) generateNamedFuncDecl(decl *ast.NodeVarDecl) error {
 		g.typeChecker.Environment().Define(decl.Name, fnType)
 		return nil
 	}
+	sym, err := g.registerNamedFuncDecl(decl)
+	if err != nil {
+		return err
+	}
+	fnType, ok := sym.symbolType.(*typesys.FunctionType)
+	if !ok {
+		return g.error(fmt.Sprintf("function expression inferred non-function type"), decl.Pos)
+	}
+	return g.emitFuncBody(fd, fnType, sym.llvmValue, decl.Name)
+}
+
+func (g *Generator) registerNamedFuncDecl(decl *ast.NodeVarDecl) (Symbol, error) {
+	fd := decl.Expr.FuncDecl
 	fnType, err := g.funcDeclType(fd)
 	if err != nil {
-		return g.error(err.Error(), decl.Pos)
+		return Symbol{}, g.error(err.Error(), decl.Pos)
 	}
 	if decl.Type != nil {
 		declType := g.typeChecker.ParseTypeString(*decl.Type)
 		if !fnType.Equals(declType) {
-			return g.error(fmt.Sprintf("type mismatch for '%s'", decl.Name), decl.Pos)
+			return Symbol{}, g.error(fmt.Sprintf("type mismatch for '%s'", decl.Name), decl.Pos)
 		}
 	}
 
@@ -44,7 +57,7 @@ func (g *Generator) generateNamedFuncDecl(decl *ast.NodeVarDecl) error {
 	fnValue := llvm.AddFunction(g.module, name, g.llvmFunctionType(fnType))
 	sym := Symbol{llvmValue: fnValue, isConst: true, symbolType: fnType}
 	if err := g.scope.declare(decl.Name, sym); err != nil {
-		return g.error(err.Error(), decl.Pos)
+		return Symbol{}, g.error(err.Error(), decl.Pos)
 	}
 	g.typeChecker.Environment().Define(decl.Name, fnType)
 	if g.currentProgram != nil {
@@ -54,8 +67,7 @@ func (g *Generator) generateNamedFuncDecl(decl *ast.NodeVarDecl) error {
 		}
 		g.moduleFunctions[modulePath][decl.Name] = sym
 	}
-
-	return g.emitFuncBody(fd, fnType, fnValue, decl.Name)
+	return sym, nil
 }
 
 func (g *Generator) funcDeclType(fd *ast.NodeFuncDecl) (*typesys.FunctionType, error) {

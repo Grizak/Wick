@@ -63,6 +63,25 @@ func (tc *TypeChecker) Environment() *TypeEnvironment {
 
 func (tc *TypeChecker) CheckProgram(program *ast.NodeProgram) {
 	for _, stmt := range program.Statements {
+		if stmt.Extern != nil {
+			tc.CheckExtern(stmt.Extern)
+		}
+	}
+	for _, stmt := range program.Statements {
+		if stmt.VarDecl == nil || stmt.VarDecl.Expr.FuncDecl == nil ||
+			len(stmt.VarDecl.Expr.FuncDecl.TypeParams) > 0 {
+			continue
+		}
+		tc.CheckVarDecl(stmt.VarDecl)
+	}
+	for _, stmt := range program.Statements {
+		if stmt.VarDecl == nil || stmt.VarDecl.Expr.FuncDecl == nil ||
+			len(stmt.VarDecl.Expr.FuncDecl.TypeParams) == 0 {
+			continue
+		}
+		tc.CheckVarDecl(stmt.VarDecl)
+	}
+	for _, stmt := range program.Statements {
 		tc.CheckStatement(&stmt)
 	}
 }
@@ -288,7 +307,7 @@ func (tc *TypeChecker) InferType(expr *ast.NodeExpression) types.Type {
 				if declaredType == nil {
 					return nil
 				}
-				if !declaredType.Equals(defaultType) && !TryCoerce(defaultType, declaredType) {
+				if defaultType != nil && !declaredType.Equals(defaultType) && !TryCoerce(defaultType, declaredType) {
 					tc.error(fmt.Sprintf(
 						"parameter '%s': default value type %s does not match declared type %s",
 						p.Name, defaultType.Name(), declaredType.Name()), &p.Pos)
@@ -296,6 +315,9 @@ func (tc *TypeChecker) InferType(expr *ast.NodeExpression) types.Type {
 				}
 				paramTypes[i] = declaredType
 			} else {
+				if defaultType == nil {
+					return nil
+				}
 				paramTypes[i] = defaultType // e.g. `a = 5` infers i64 from the literal
 			}
 			defaults[i] = p.Default
@@ -438,6 +460,9 @@ func (tc *TypeChecker) parseFunctionTypeSignature(typeName string, typeParams []
 }
 
 func TryCoerce(from, to types.Type) bool {
+	if from == nil || to == nil {
+		return false
+	}
 	if from.Equals(to) {
 		return true
 	}

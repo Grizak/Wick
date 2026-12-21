@@ -235,6 +235,26 @@ func (g *Generator) generateModule(program *ast.NodeProgram) error {
 		return err
 	}
 	g.moduleFunctions[modulePath] = make(map[string]Symbol)
+
+	// Register extern and ordinary function signatures before any generic
+	// signatures or ordinary bodies are processed. Function defaults may call
+	// declarations that occur elsewhere in the module.
+	for _, stmt := range program.Statements {
+		if stmt.Extern != nil {
+			if err := g.generateExtern(stmt.Extern); err != nil {
+				return err
+			}
+		}
+	}
+	for _, stmt := range program.Statements {
+		if stmt.VarDecl == nil || stmt.VarDecl.Expr.FuncDecl == nil ||
+			len(stmt.VarDecl.Expr.FuncDecl.TypeParams) > 0 {
+			continue
+		}
+		if _, err := g.registerNamedFuncDecl(stmt.VarDecl); err != nil {
+			return err
+		}
+	}
 	for _, stmt := range program.Statements {
 		if stmt.VarDecl == nil || stmt.VarDecl.Expr.FuncDecl == nil ||
 			len(stmt.VarDecl.Expr.FuncDecl.TypeParams) == 0 {
@@ -257,9 +277,6 @@ func (g *Generator) generateModule(program *ast.NodeProgram) error {
 			stmt.Import != nil),
 		)
 		if stmt.Extern != nil {
-			if err := g.generateExtern(stmt.Extern); err != nil {
-				return err
-			}
 			continue
 		}
 		if stmt.VarDecl == nil || stmt.VarDecl.Expr.FuncDecl == nil {
@@ -268,14 +285,17 @@ func (g *Generator) generateModule(program *ast.NodeProgram) error {
 		if len(stmt.VarDecl.Expr.FuncDecl.TypeParams) > 0 {
 			continue
 		}
-		if err := g.generateNamedFuncDecl(stmt.VarDecl); err != nil {
-			return err
-		}
 		symbol, exists := g.scope.lookup(stmt.VarDecl.Name)
 		if !exists {
 			return g.error(fmt.Sprintf("failed to register module function: %s", stmt.VarDecl.Name), stmt.VarDecl.Pos)
 		}
-		g.moduleFunctions[modulePath][stmt.VarDecl.Name] = symbol
+		fnType, ok := symbol.symbolType.(*typesys.FunctionType)
+		if !ok {
+			return g.error(fmt.Sprintf("function expression inferred non-function type"), stmt.VarDecl.Pos)
+		}
+		if err := g.emitFuncBody(stmt.VarDecl.Expr.FuncDecl, fnType, symbol.llvmValue, stmt.VarDecl.Name); err != nil {
+			return err
+		}
 	}
 	g.generatedModules[modulePath] = true
 	return nil
