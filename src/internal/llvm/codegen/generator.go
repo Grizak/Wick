@@ -240,11 +240,9 @@ func (g *Generator) generateModule(program *ast.NodeProgram) error {
 			len(stmt.VarDecl.Expr.FuncDecl.TypeParams) == 0 {
 			continue
 		}
-		fnType, err := g.funcDeclType(stmt.VarDecl.Expr.FuncDecl)
-		if err != nil {
-			return g.error(err.Error(), stmt.VarDecl.Pos)
+		if err := g.generateNamedFuncDecl(stmt.VarDecl); err != nil {
+			return err
 		}
-		g.typeChecker.Environment().Define(stmt.VarDecl.Name, fnType)
 	}
 	g.moduleEnvironments[modulePath] = moduleEnvironment{
 		globalScope: g.globalScope,

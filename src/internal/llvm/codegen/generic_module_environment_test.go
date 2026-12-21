@@ -86,3 +86,47 @@ fn main(): i32 {
 		t.Errorf("specialized body resolved caller helper instead:\n%s", body)
 	}
 }
+
+func TestGenericInitializerUsesSpecializedReturnType(t *testing.T) {
+	source := `fn main(): i32 {
+	let message: string = identity<string>("initialized")
+	return 0
+}
+fn identity<T>(value: T): T {
+	return value
+}`
+	lex := lexer.NewLexer(source, "main.wk")
+	tokens := make(chan types.LexerResult, 4096)
+	go lex.Tokenize(tokens)
+	program, diagnostics := parser.NewParser().Parse(tokens, ".")
+	if len(diagnostics) > 0 {
+		var err error
+		for _, diagnostic := range diagnostics {
+			err = errors.Join(err, diagnostic.Err)
+		}
+		t.Fatalf("parse test program: %v", err)
+	}
+
+	ctx := llvm.NewContext()
+	defer ctx.Dispose()
+	mod := ctx.NewModule("main.wk")
+	defer mod.Dispose()
+	builder := ctx.NewBuilder()
+	defer builder.Dispose()
+
+	target, err := target.NewTarget("linux/amd64")
+	if err != nil {
+		t.Fatalf("create target: %v", err)
+	}
+	if err := NewGenerator(&program).Generate(mod, target, builder, ctx); err != nil {
+		t.Fatalf("generate LLVM module: %v", err)
+	}
+
+	ir := mod.String()
+	if !strings.Contains(ir, "wick_main_identity_generic_") {
+		t.Errorf("generated IR has no specialized identity function:\n%s", ir)
+	}
+	if strings.Contains(ir, "@wick_main_identity(") {
+		t.Errorf("generated IR contains an unspecialized identity function:\n%s", ir)
+	}
+}
