@@ -130,3 +130,50 @@ fn identity<T>(value: T): T {
 		t.Errorf("generated IR contains an unspecialized identity function:\n%s", ir)
 	}
 }
+
+func TestGenericRecursiveCallsReuseAndInferSpecializations(t *testing.T) {
+	source := `fn recur<T>(value: T) {
+	recur<T>(value)
+	recur(1)
+}
+fn main(): i32 {
+	recur<string>("start")
+	return 0
+}`
+	lex := lexer.NewLexer(source, "main.wk")
+	tokens := make(chan types.LexerResult, 4096)
+	go lex.Tokenize(tokens)
+	program, diagnostics := parser.NewParser().Parse(tokens, ".")
+	if len(diagnostics) > 0 {
+		var err error
+		for _, diagnostic := range diagnostics {
+			err = errors.Join(err, diagnostic.Err)
+		}
+		t.Fatalf("parse test program: %v", err)
+	}
+
+	ctx := llvm.NewContext()
+	defer ctx.Dispose()
+	mod := ctx.NewModule("main.wk")
+	defer mod.Dispose()
+	builder := ctx.NewBuilder()
+	defer builder.Dispose()
+
+	target, err := target.NewTarget("linux/amd64")
+	if err != nil {
+		t.Fatalf("create target: %v", err)
+	}
+	if err := NewGenerator(&program).Generate(mod, target, builder, ctx); err != nil {
+		t.Fatalf("generate LLVM module: %v", err)
+	}
+
+	ir := mod.String()
+	if got := strings.Count(ir, "define void @wick_main_recur_generic_"); got != 2 {
+		t.Fatalf("generated %d recursive specializations, want 2:\n%s", got, ir)
+	}
+	for _, name := range []string{"wick_main_recur_generic_0", "wick_main_recur_generic_1"} {
+		if !strings.Contains(ir, "call void @"+name+"(") {
+			t.Errorf("generated IR has no recursive call to %s:\n%s", name, ir)
+		}
+	}
+}

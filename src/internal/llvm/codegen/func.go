@@ -90,11 +90,16 @@ func (g *Generator) emitFuncBody(fd *ast.NodeFuncDecl, fnType *typesys.FunctionT
 	entry := g.context.AddBasicBlock(fnValue, "entry")
 	g.builder.SetInsertPointAtEnd(entry)
 	if selfName != "" {
-		if err := g.scope.declare(selfName, Symbol{
+		self := Symbol{
 			llvmValue:  fnValue,
 			isConst:    true,
 			symbolType: fnType,
-		}); err != nil {
+		}
+		if origin, exists := previousScope.lookup(selfName); exists {
+			self.genericDecl = origin.genericDecl
+			self.genericProgram = origin.genericProgram
+		}
+		if err := g.scope.declare(selfName, self); err != nil {
 			restore()
 			return g.error(err.Error(), fd.Pos)
 		}
