@@ -16,12 +16,18 @@ func (p *Parser) parseFuncDecl() *ast.NodeFuncDecl {
 	var typeParams []string
 	if p.peek(0).Type == types.TokenLt {
 		p.consume()
+		seenTypeParams := make(map[string]bool)
 		for {
 			tok := p.expect(types.TokenIdent)
 			if tok.Value == nil {
 				return &ast.NodeFuncDecl{Pos: start.Pos}
 			}
-			typeParams = append(typeParams, *tok.Value)
+			if seenTypeParams[*tok.Value] {
+				p.error("duplicate type parameter: "+*tok.Value, tok)
+			} else {
+				seenTypeParams[*tok.Value] = true
+				typeParams = append(typeParams, *tok.Value)
+			}
 			if !p.tryConsume(types.TokenComma) {
 				break
 			}

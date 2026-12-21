@@ -67,6 +67,29 @@ fn main(): i32 {
 	}
 }
 
+func TestParseGenericFunctionTypeParameterNames(t *testing.T) {
+	t.Run("distinct parameters", func(t *testing.T) {
+		program := parse(t, "generic.wk", `fn pair<T, U>(first: T, second: U) {
+}`)
+		got := program.Statements[0].VarDecl.Expr.FuncDecl.TypeParams
+		if len(got) != 2 || got[0] != "T" || got[1] != "U" {
+			t.Fatalf("type parameters = %#v, want [T U]", got)
+		}
+	})
+
+	t.Run("duplicate parameter", func(t *testing.T) {
+		program, err := parseWithError(t, "generic.wk", `fn duplicate<T, T>(value: T) {
+}`)
+		if err == nil || !strings.Contains(err.Error(), "duplicate type parameter: T") {
+			t.Fatalf("expected duplicate type parameter diagnostic, got %v", err)
+		}
+		got := program.Statements[0].VarDecl.Expr.FuncDecl.TypeParams
+		if len(got) != 1 || got[0] != "T" {
+			t.Fatalf("type parameters = %#v, want one T", got)
+		}
+	})
+}
+
 func TestParseReturnsLocatedSyntaxAndLexerErrors(t *testing.T) {
 	t.Run("syntax error", func(t *testing.T) {
 		_, err := parseWithError(t, "broken.wk", "let value =")
