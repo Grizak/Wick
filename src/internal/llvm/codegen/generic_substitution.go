@@ -2,20 +2,21 @@ package codegen
 
 import (
 	"github.com/Grizak/Wick/src/internal/ast"
+	"github.com/Grizak/Wick/src/internal/types"
 )
 
-func cloneSpecializedFunctionDecl(decl *ast.NodeFuncDecl, typeArgs map[string]string) *ast.NodeFuncDecl {
+func cloneSpecializedFunctionDecl(decl *ast.NodeFuncDecl, typeArgs map[string]types.Type) *ast.NodeFuncDecl {
 	specialized := cloneFunctionDecl(decl, typeArgs, true)
 	specialized.TypeParams = nil
 	return specialized
 }
 
-func cloneFunctionDecl(decl *ast.NodeFuncDecl, typeArgs map[string]string, root bool) *ast.NodeFuncDecl {
+func cloneFunctionDecl(decl *ast.NodeFuncDecl, typeArgs map[string]types.Type, root bool) *ast.NodeFuncDecl {
 	bindings := typeArgs
 	if !root && len(decl.TypeParams) > 0 {
-		bindings = make(map[string]string, len(typeArgs))
-		for name, typeName := range typeArgs {
-			bindings[name] = typeName
+		bindings = make(map[string]types.Type, len(typeArgs))
+		for name, typ := range typeArgs {
+			bindings[name] = typ
 		}
 		for _, name := range decl.TypeParams {
 			delete(bindings, name)
@@ -33,7 +34,7 @@ func cloneFunctionDecl(decl *ast.NodeFuncDecl, typeArgs map[string]string, root 
 	return &cloned
 }
 
-func cloneParam(param ast.NodeParam, bindings map[string]string) ast.NodeParam {
+func cloneParam(param ast.NodeParam, bindings map[string]types.Type) ast.NodeParam {
 	cloned := param
 	cloned.Type = substituteType(param.Type, bindings)
 	if param.Default != nil {
@@ -43,7 +44,7 @@ func cloneParam(param ast.NodeParam, bindings map[string]string) ast.NodeParam {
 	return cloned
 }
 
-func cloneBlock(block ast.NodeBlock, bindings map[string]string) ast.NodeBlock {
+func cloneBlock(block ast.NodeBlock, bindings map[string]types.Type) ast.NodeBlock {
 	cloned := block
 	cloned.Statements = make([]ast.NodeStatement, len(block.Statements))
 	for i := range block.Statements {
@@ -52,7 +53,7 @@ func cloneBlock(block ast.NodeBlock, bindings map[string]string) ast.NodeBlock {
 	return cloned
 }
 
-func cloneStatement(stmt ast.NodeStatement, bindings map[string]string) ast.NodeStatement {
+func cloneStatement(stmt ast.NodeStatement, bindings map[string]types.Type) ast.NodeStatement {
 	cloned := stmt
 	if stmt.Exit != nil {
 		exit := *stmt.Exit
@@ -140,7 +141,7 @@ func cloneStatement(stmt ast.NodeStatement, bindings map[string]string) ast.Node
 	return cloned
 }
 
-func cloneExpression(expr ast.NodeExpression, bindings map[string]string) ast.NodeExpression {
+func cloneExpression(expr ast.NodeExpression, bindings map[string]types.Type) ast.NodeExpression {
 	cloned := expr
 	if expr.BinExpr != nil {
 		node := *expr.BinExpr
@@ -178,7 +179,7 @@ func cloneExpression(expr ast.NodeExpression, bindings map[string]string) ast.No
 	return cloned
 }
 
-func cloneFuncCall(call *ast.NodeFuncCall, bindings map[string]string) ast.NodeFuncCall {
+func cloneFuncCall(call *ast.NodeFuncCall, bindings map[string]types.Type) ast.NodeFuncCall {
 	cloned := *call
 	cloned.TypeArgs = make([]string, len(call.TypeArgs))
 	for i, typeArg := range call.TypeArgs {
@@ -191,7 +192,7 @@ func cloneFuncCall(call *ast.NodeFuncCall, bindings map[string]string) ast.NodeF
 	return cloned
 }
 
-func substituteType(typeName *string, bindings map[string]string) *string {
+func substituteType(typeName *string, bindings map[string]types.Type) *string {
 	if typeName == nil {
 		return nil
 	}

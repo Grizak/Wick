@@ -177,3 +177,47 @@ fn main(): i32 {
 		}
 	}
 }
+
+func TestGenericFunctionSpecializesWithFunctionExpressionType(t *testing.T) {
+	source := `fn identity<T>(value: T): T {
+		let copied: T = value
+		return copied
+	}
+	fn main(): i32 {
+		let callback = fn(): i32 {
+			return 1
+		}
+		let returned = identity(callback)
+		return 0
+	}`
+	lex := lexer.NewLexer(source, "main.wk")
+	tokens := make(chan types.LexerResult, 4096)
+	go lex.Tokenize(tokens)
+	program, diagnostics := parser.NewParser().Parse(tokens, ".")
+	if len(diagnostics) > 0 {
+		var err error
+		for _, diagnostic := range diagnostics {
+			err = errors.Join(err, diagnostic.Err)
+		}
+		t.Fatalf("parse test program: %v", err)
+	}
+
+	ctx := llvm.NewContext()
+	defer ctx.Dispose()
+	mod := ctx.NewModule("main.wk")
+	defer mod.Dispose()
+	builder := ctx.NewBuilder()
+	defer builder.Dispose()
+
+	target, err := target.NewTarget("linux/amd64")
+	if err != nil {
+		t.Fatalf("create target: %v", err)
+	}
+	if err := NewGenerator(&program).Generate(mod, target, builder, ctx); err != nil {
+		t.Fatalf("generate LLVM module: %v", err)
+	}
+
+	if !strings.Contains(mod.String(), "wick_main_identity_generic_") {
+		t.Fatalf("generated IR has no specialized identity function:\n%s", mod.String())
+	}
+}

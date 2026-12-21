@@ -340,6 +340,7 @@ func (tc *TypeChecker) InferType(expr *ast.NodeExpression) types.Type {
 }
 
 func (tc *TypeChecker) parseFunctionTypeString(typeName string, typeParams []string) types.Type {
+	typeName = strings.TrimSpace(typeName)
 	if strings.HasPrefix(typeName, "*") {
 		innerType := tc.parseFunctionTypeString(typeName[1:], typeParams)
 		if innerType == nil {
@@ -362,12 +363,74 @@ func (tc *TypeChecker) parseFunctionTypeString(typeName string, typeParams []str
 		}
 		return &ArrayType{ElementType: elementType, Length: length}
 	}
+	if strings.HasPrefix(typeName, "fn(") {
+		return tc.parseFunctionTypeSignature(typeName, typeParams)
+	}
 	for _, name := range typeParams {
 		if typeName == name {
 			return &TypeParameter{ParamName: name}
 		}
 	}
 	return tc.ParseTypeString(typeName)
+}
+
+func (tc *TypeChecker) parseFunctionTypeSignature(typeName string, typeParams []string) types.Type {
+	depth := 0
+	closeParen := -1
+	for i := 2; i < len(typeName); i++ {
+		switch typeName[i] {
+		case '(':
+			depth++
+		case ')':
+			depth--
+			if depth == 0 {
+				closeParen = i
+				break
+			}
+		}
+		if closeParen >= 0 {
+			break
+		}
+	}
+	if closeParen < 0 {
+		tc.AddDiag(types.Diagnostic{Err: fmt.Errorf("invalid function type syntax: %s", typeName)})
+		return nil
+	}
+	arrow := strings.TrimSpace(typeName[closeParen+1:])
+	if !strings.HasPrefix(arrow, "->") {
+		tc.AddDiag(types.Diagnostic{Err: fmt.Errorf("invalid function type syntax: %s", typeName)})
+		return nil
+	}
+
+	var paramTypes []types.Type
+	params := strings.TrimSpace(typeName[3:closeParen])
+	if params != "" {
+		start, depth := 0, 0
+		for i := 0; i <= len(params); i++ {
+			if i < len(params) {
+				switch params[i] {
+				case '(', '[':
+					depth++
+				case ')', ']':
+					depth--
+				}
+			}
+			if i == len(params) || (params[i] == ',' && depth == 0) {
+				paramType := tc.parseFunctionTypeString(strings.TrimSpace(params[start:i]), typeParams)
+				if paramType == nil {
+					return nil
+				}
+				paramTypes = append(paramTypes, paramType)
+				start = i + 1
+			}
+		}
+	}
+
+	returnType := tc.parseFunctionTypeString(strings.TrimSpace(arrow[2:]), typeParams)
+	if returnType == nil {
+		return nil
+	}
+	return &FunctionType{ParamTypes: paramTypes, ReturnType: returnType}
 }
 
 func TryCoerce(from, to types.Type) bool {
@@ -392,6 +455,9 @@ func TryCoerce(from, to types.Type) bool {
 // ParseTypeString converts a type annotation string into a Type object
 // Supports: i32, i64, f64, bool, string, int, float, *Type, [N]Type
 func (tc *TypeChecker) ParseTypeString(typeStr string) types.Type {
+	if strings.HasPrefix(strings.TrimSpace(typeStr), "fn(") {
+		return tc.parseFunctionTypeString(typeStr, nil)
+	}
 	// Handle pointer types
 	if strings.HasPrefix(typeStr, "*") {
 		innerType := tc.ParseTypeString(typeStr[1:])

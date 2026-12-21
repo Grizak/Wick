@@ -6,6 +6,7 @@ import (
 
 	"github.com/Grizak/Wick/src/internal/lexer"
 	"github.com/Grizak/Wick/src/internal/parser"
+	"github.com/Grizak/Wick/src/internal/semantic/typesys"
 	"github.com/Grizak/Wick/src/internal/types"
 )
 
@@ -34,7 +35,7 @@ func TestCloneSpecializedFunctionDeclSubstitutesScopedBodyTypes(t *testing.T) {
 		t.Fatalf("parse test function: %v", err)
 	}
 	original := program.Statements[0].VarDecl.Expr.FuncDecl
-	specialized := cloneSpecializedFunctionDecl(original, map[string]string{"T": "string"})
+	specialized := cloneSpecializedFunctionDecl(original, map[string]types.Type{"T": &typesys.StringType{}})
 
 	if specialized.TypeParams != nil || *specialized.Params[0].Type != "string" ||
 		*specialized.ReturnType != "string" {

@@ -30,7 +30,7 @@ func (g *Generator) generateExtern(extern *ast.NodeExtern) error {
 		return g.error(err.Error(), extern.Pos)
 	}
 
-	llvmFnType := g.llvmType(fnType)
+	llvmFnType := g.llvmFunctionType(fnType)
 	fnValue := g.module.NamedFunction(extern.Name)
 
 	if fnValue.IsNil() {

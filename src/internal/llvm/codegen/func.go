@@ -41,7 +41,7 @@ func (g *Generator) generateNamedFuncDecl(decl *ast.NodeVarDecl) error {
 	}
 
 	name := g.functionName(decl.Name, decl.Pos)
-	fnValue := llvm.AddFunction(g.module, name, g.llvmType(fnType))
+	fnValue := llvm.AddFunction(g.module, name, g.llvmFunctionType(fnType))
 	sym := Symbol{llvmValue: fnValue, isConst: true, symbolType: fnType}
 	if err := g.scope.declare(decl.Name, sym); err != nil {
 		return g.error(err.Error(), decl.Pos)
@@ -247,7 +247,7 @@ func (g *Generator) emitFuncCall(call *ast.NodeFuncCall, sym Symbol) (llvm.Value
 	}
 
 	callee := sym.llvmValue
-	fnLLVMType := g.llvmType(fnType)
+	fnLLVMType := g.llvmFunctionType(fnType)
 	if !sym.isConst {
 		callee = g.builder.CreateLoad(g.llvmStorageType(fnType), sym.llvmValue, g.newValueName("load_fn"))
 	}
@@ -337,13 +337,14 @@ func (g *Generator) instantiateGenericFunction(
 			call.Name, required, len(genericType.ParamTypes), len(call.Args)), call.Pos)
 	}
 
-	typeArgs := make(map[string]string, len(fd.TypeParams))
+	typeArgs := make(map[string]types.Type, len(fd.TypeParams))
 	if len(call.TypeArgs) > 0 {
 		for i, param := range fd.TypeParams {
-			if g.typeChecker.ParseTypeString(call.TypeArgs[i]) == nil {
+			argType := g.typeChecker.ParseTypeString(call.TypeArgs[i])
+			if argType == nil {
 				return Symbol{}, g.error(fmt.Sprintf("unknown type argument %q", call.TypeArgs[i]), call.Pos)
 			}
-			typeArgs[param] = call.TypeArgs[i]
+			typeArgs[param] = argType
 		}
 	} else {
 		argTypes := make([]types.Type, len(call.Args))
@@ -358,13 +359,11 @@ func (g *Generator) instantiateGenericFunction(
 		if err != nil {
 			return Symbol{}, g.error(err.Error(), call.Pos)
 		}
-		for param, argType := range inferred {
-			typeArgs[param] = argType.Name()
-		}
+		typeArgs = inferred
 	}
 	typeArgNames := make([]string, len(fd.TypeParams))
 	for i, param := range fd.TypeParams {
-		typeArgNames[i] = typeArgs[param]
+		typeArgNames[i] = typeArgs[param].Name()
 	}
 	key := programPath(program) + "|" + decl.Name + "|" + strings.Join(typeArgNames, ",")
 	if sym, ok := g.genericFunctions[key]; ok {
@@ -373,14 +372,10 @@ func (g *Generator) instantiateGenericFunction(
 
 	specialized := cloneSpecializedFunctionDecl(fd, typeArgs)
 
-	restoreEnvironment, err = g.switchProgramEnvironment(program)
-	if err != nil {
-		return Symbol{}, g.error(err.Error(), call.Pos)
-	}
-	fnType, err := g.funcDeclType(specialized)
-	restoreEnvironment()
-	if err != nil {
-		return Symbol{}, g.error(err.Error(), call.Pos)
+	fnType := specializeFunctionType(genericType, typeArgs)
+	fnType.Defaults = make([]*ast.NodeExpression, len(specialized.Params))
+	for i := range specialized.Params {
+		fnType.Defaults[i] = specialized.Params[i].Default
 	}
 	for i, arg := range call.Args {
 		if i >= len(fnType.ParamTypes) {
@@ -403,7 +398,7 @@ func (g *Generator) instantiateGenericFunction(
 		return Symbol{}, g.error(err.Error(), call.Pos)
 	}
 	name := fmt.Sprintf("%s_generic_%d", g.functionName(decl.Name, decl.Pos), len(g.genericFunctions))
-	fnValue := llvm.AddFunction(g.module, name, g.llvmType(fnType))
+	fnValue := llvm.AddFunction(g.module, name, g.llvmFunctionType(fnType))
 	sym := Symbol{llvmValue: fnValue, isConst: true, symbolType: fnType}
 	g.genericFunctions[key] = sym
 	err = g.emitFuncBody(specialized, fnType, fnValue, decl.Name)
@@ -440,9 +435,54 @@ func (g *Generator) switchProgramEnvironment(program *ast.NodeProgram) (func(), 
 	}, nil
 }
 
-func specializeTypeName(typeName string, typeArgs map[string]string) string {
+func specializeFunctionType(fnType *typesys.FunctionType, typeArgs map[string]types.Type) *typesys.FunctionType {
+	specialized := *fnType
+	specialized.TypeParams = nil
+	specialized.ParamTypes = make([]types.Type, len(fnType.ParamTypes))
+	for i, paramType := range fnType.ParamTypes {
+		specialized.ParamTypes[i] = substituteGenericType(paramType, typeArgs)
+	}
+	specialized.ReturnType = substituteGenericType(fnType.ReturnType, typeArgs)
+	specialized.Defaults = append([]*ast.NodeExpression(nil), fnType.Defaults...)
+	return &specialized
+}
+
+func substituteGenericType(typ types.Type, typeArgs map[string]types.Type) types.Type {
+	switch typ := typ.(type) {
+	case *typesys.TypeParameter:
+		if specialized, exists := typeArgs[typ.ParamName]; exists {
+			return specialized
+		}
+	case *typesys.PointerType:
+		return &typesys.PointerType{PointsTo: substituteGenericType(typ.PointsTo, typeArgs)}
+	case *typesys.ArrayType:
+		return &typesys.ArrayType{
+			ElementType: substituteGenericType(typ.ElementType, typeArgs),
+			Length:      typ.Length,
+		}
+	case *typesys.FunctionType:
+		bindings := make(map[string]types.Type, len(typeArgs))
+		for name, boundType := range typeArgs {
+			bindings[name] = boundType
+		}
+		for _, name := range typ.TypeParams {
+			delete(bindings, name)
+		}
+		specialized := *typ
+		specialized.ParamTypes = make([]types.Type, len(typ.ParamTypes))
+		for i, paramType := range typ.ParamTypes {
+			specialized.ParamTypes[i] = substituteGenericType(paramType, bindings)
+		}
+		specialized.ReturnType = substituteGenericType(typ.ReturnType, bindings)
+		specialized.Defaults = append([]*ast.NodeExpression(nil), typ.Defaults...)
+		return &specialized
+	}
+	return typ
+}
+
+func specializeTypeName(typeName string, typeArgs map[string]types.Type) string {
 	if concrete, ok := typeArgs[typeName]; ok {
-		return concrete
+		return concrete.Name()
 	}
 	if strings.HasPrefix(typeName, "*") {
 		return "*" + specializeTypeName(typeName[1:], typeArgs)

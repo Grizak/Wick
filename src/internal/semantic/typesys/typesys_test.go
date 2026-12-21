@@ -55,6 +55,30 @@ func TestParseTypeString(t *testing.T) {
 	}
 }
 
+func TestParseFunctionTypeString(t *testing.T) {
+	checker := typesys.NewTypeChecker()
+	got := checker.ParseTypeString("fn() -> int")
+	want := &typesys.FunctionType{
+		ParamTypes: nil,
+		ReturnType: &typesys.Int64Type{},
+	}
+	if got == nil || !got.Equals(want) {
+		t.Fatalf("ParseTypeString(fn() -> int) = %v, want %v", got, want)
+	}
+
+	got = checker.ParseTypeString("fn(fn() -> int, string) -> bool")
+	want = &typesys.FunctionType{
+		ParamTypes: []types.Type{
+			&typesys.FunctionType{ReturnType: &typesys.Int64Type{}},
+			&typesys.StringType{},
+		},
+		ReturnType: &typesys.BoolType{},
+	}
+	if got == nil || !got.Equals(want) {
+		t.Fatalf("ParseTypeString(nested function type) = %v, want %v", got, want)
+	}
+}
+
 func TestTypeEnvironmentScopesAndCoercion(t *testing.T) {
 	parent := typesys.NewTypeEnvironment()
 	parent.Define("value", &typesys.Int32Type{})

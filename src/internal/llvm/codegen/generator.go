@@ -409,11 +409,7 @@ func (g *Generator) llvmType(t types.Type) llvm.Type {
 	case typesys.VoidType, *typesys.VoidType:
 		return g.context.VoidType()
 	case *typesys.FunctionType:
-		params := make([]llvm.Type, len(t.ParamTypes))
-		for i, param := range t.ParamTypes {
-			params[i] = g.llvmType(param)
-		}
-		return llvm.FunctionType(g.llvmType(t.ReturnType), params, false)
+		return llvm.PointerType(g.llvmFunctionType(t), 0)
 	case *typesys.PointerType:
 		return llvm.PointerType(g.llvmType(t.PointsTo), 0)
 	case *typesys.ArrayType:
@@ -425,10 +421,15 @@ func (g *Generator) llvmType(t types.Type) llvm.Type {
 	}
 }
 
-func (g *Generator) llvmStorageType(t types.Type) llvm.Type {
-	if _, ok := t.(*typesys.FunctionType); ok {
-		return llvm.PointerType(g.context.Int8Type(), 0)
+func (g *Generator) llvmFunctionType(t *typesys.FunctionType) llvm.Type {
+	params := make([]llvm.Type, len(t.ParamTypes))
+	for i, param := range t.ParamTypes {
+		params[i] = g.llvmType(param)
 	}
+	return llvm.FunctionType(g.llvmType(t.ReturnType), params, false)
+}
+
+func (g *Generator) llvmStorageType(t types.Type) llvm.Type {
 	return g.llvmType(t)
 }
 
