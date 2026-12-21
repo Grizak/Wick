@@ -273,7 +273,10 @@ func (tc *TypeChecker) InferType(expr *ast.NodeExpression) types.Type {
 					tc.error(fmt.Sprintf("parameter '%s' requires an explicit type or a default value", p.Name), &p.Pos)
 					return nil
 				}
-				t := tc.ParseTypeString(*p.Type)
+				t := tc.parseFunctionTypeString(*p.Type, expr.FuncDecl.TypeParams)
+				if t == nil {
+					return nil
+				}
 				paramTypes[i] = t
 				continue
 			}
@@ -281,7 +284,7 @@ func (tc *TypeChecker) InferType(expr *ast.NodeExpression) types.Type {
 			seenDefault = true
 			defaultType := tc.InferType(p.Default)
 			if p.Type != nil {
-				declaredType := tc.ParseTypeString(*p.Type)
+				declaredType := tc.parseFunctionTypeString(*p.Type, expr.FuncDecl.TypeParams)
 				if declaredType == nil {
 					return nil
 				}
@@ -301,13 +304,19 @@ func (tc *TypeChecker) InferType(expr *ast.NodeExpression) types.Type {
 		if expr.FuncDecl.ReturnType == nil {
 			// Infer a void return
 			typeStr := tc.ParseTypeString("void")
-			return &FunctionType{ParamTypes: paramTypes, ReturnType: typeStr, Defaults: defaults}
+			return &FunctionType{
+				TypeParams: expr.FuncDecl.TypeParams,
+				ParamTypes: paramTypes,
+				ReturnType: typeStr,
+				Defaults:   defaults,
+			}
 		} else {
-			retType := tc.ParseTypeString(*expr.FuncDecl.ReturnType)
+			retType := tc.parseFunctionTypeString(*expr.FuncDecl.ReturnType, expr.FuncDecl.TypeParams)
 			if retType == nil {
 				return nil
 			}
 			return &FunctionType{
+				TypeParams: expr.FuncDecl.TypeParams,
 				ParamTypes: paramTypes,
 				ReturnType: retType,
 				Defaults:   defaults,
@@ -328,6 +337,37 @@ func (tc *TypeChecker) InferType(expr *ast.NodeExpression) types.Type {
 	}
 	tc.error("unknown expression type", &expr.Pos)
 	return nil
+}
+
+func (tc *TypeChecker) parseFunctionTypeString(typeName string, typeParams []string) types.Type {
+	if strings.HasPrefix(typeName, "*") {
+		innerType := tc.parseFunctionTypeString(typeName[1:], typeParams)
+		if innerType == nil {
+			return nil
+		}
+		return &PointerType{PointsTo: innerType}
+	}
+	if strings.HasPrefix(typeName, "[") {
+		end := strings.IndexByte(typeName, ']')
+		if end < 0 {
+			return tc.ParseTypeString(typeName)
+		}
+		length, err := strconv.Atoi(typeName[1:end])
+		if err != nil {
+			return tc.ParseTypeString(typeName)
+		}
+		elementType := tc.parseFunctionTypeString(typeName[end+1:], typeParams)
+		if elementType == nil {
+			return nil
+		}
+		return &ArrayType{ElementType: elementType, Length: length}
+	}
+	for _, name := range typeParams {
+		if typeName == name {
+			return &TypeParameter{ParamName: name}
+		}
+	}
+	return tc.ParseTypeString(typeName)
 }
 
 func TryCoerce(from, to types.Type) bool {
@@ -451,22 +491,68 @@ func (tc *TypeChecker) CheckFunctionCall(call *ast.NodeFuncCall) types.Type {
 		return nil
 	}
 
-	// Check each argument type
-	for i, arg := range call.Args {
-		argType := tc.CheckExpression(arg)
-		if argType == nil {
-			return nil
-		}
+	if len(fn.TypeParams) == 0 && len(call.TypeArgs) > 0 {
+		tc.error(fmt.Sprintf("function %s is not generic", call.Name), &call.Pos)
+		return nil
+	}
+	if len(call.TypeArgs) > 0 && len(call.TypeArgs) != len(fn.TypeParams) {
+		tc.error(fmt.Sprintf("function %s expects %d type argument(s), got %d",
+			call.Name, len(fn.TypeParams), len(call.TypeArgs)), &call.Pos)
+		return nil
+	}
 
-		// Allow coercion if argument type doesn't match exactly
-		if !argType.Equals(fn.ParamTypes[i]) && !TryCoerce(argType, fn.ParamTypes[i]) {
-			tc.error(fmt.Sprintf("function %s argument %d: expected %s, got %s",
-				call.Name, i+1, fn.ParamTypes[i].Name(), argType.Name()), &call.Pos)
+	argTypes := make([]types.Type, len(call.Args))
+	for i, arg := range call.Args {
+		argTypes[i] = tc.CheckExpression(arg)
+		if argTypes[i] == nil {
 			return nil
 		}
 	}
 
-	return fn.ReturnType
+	typeArgs := make(map[string]types.Type, len(fn.TypeParams))
+	if len(call.TypeArgs) > 0 {
+		for i, param := range fn.TypeParams {
+			argType := tc.ParseTypeString(call.TypeArgs[i])
+			if argType == nil {
+				return nil
+			}
+			typeArgs[param] = argType
+		}
+	} else if len(fn.TypeParams) > 0 {
+		inferred, err := InferTypeArguments(fn, argTypes)
+		if err != nil {
+			tc.error(err.Error(), &call.Pos)
+			return nil
+		}
+		typeArgs = inferred
+	}
+
+	// Check each argument type
+	for i, argType := range argTypes {
+		// Allow coercion if argument type doesn't match exactly
+		paramType := specializeType(fn.ParamTypes[i], typeArgs)
+		if !argType.Equals(paramType) && !TryCoerce(argType, paramType) {
+			tc.error(fmt.Sprintf("function %s argument %d: expected %s, got %s",
+				call.Name, i+1, paramType.Name(), argType.Name()), &call.Pos)
+			return nil
+		}
+	}
+
+	return specializeType(fn.ReturnType, typeArgs)
+}
+
+func specializeType(typ types.Type, typeArgs map[string]types.Type) types.Type {
+	switch typ := typ.(type) {
+	case *TypeParameter:
+		if resolved, ok := typeArgs[typ.ParamName]; ok {
+			return resolved
+		}
+	case *PointerType:
+		return &PointerType{PointsTo: specializeType(typ.PointsTo, typeArgs)}
+	case *ArrayType:
+		return &ArrayType{ElementType: specializeType(typ.ElementType, typeArgs), Length: typ.Length}
+	}
+	return typ
 }
 
 func (tc *TypeChecker) DefineModule(namespace string, functions map[string]types.Type) {

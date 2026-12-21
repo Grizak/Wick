@@ -13,6 +13,32 @@ func (p *Parser) parseFuncDecl() *ast.NodeFuncDecl {
 		p.consume()
 	}
 
+	var typeParams []string
+	if p.peek(0).Type == types.TokenLt {
+		p.consume()
+		for {
+			tok := p.expect(types.TokenIdent)
+			if tok.Value == nil {
+				return &ast.NodeFuncDecl{Pos: start.Pos}
+			}
+			typeParams = append(typeParams, *tok.Value)
+			if !p.tryConsume(types.TokenComma) {
+				break
+			}
+		}
+		p.expect(types.TokenGt)
+	}
+
+	previousTypeParams := p.typeParams
+	p.typeParams = make(map[string]bool, len(previousTypeParams)+len(typeParams))
+	for name := range previousTypeParams {
+		p.typeParams[name] = true
+	}
+	for _, name := range typeParams {
+		p.typeParams[name] = true
+	}
+	defer func() { p.typeParams = previousTypeParams }()
+
 	params := p.parseParams()
 
 	var returnType *string
@@ -27,6 +53,7 @@ func (p *Parser) parseFuncDecl() *ast.NodeFuncDecl {
 	body := p.parseBlock()
 
 	return &ast.NodeFuncDecl{
+		TypeParams: typeParams,
 		Body:       *body,
 		Params:     params,
 		ReturnType: returnType,
@@ -74,7 +101,9 @@ func (p *Parser) parseParam() *ast.NodeParam {
 func (p *Parser) parseParams() []ast.NodeParam {
 	var params []ast.NodeParam
 
-	p.expect(types.TokenOpenParen)
+	if tok := p.expect(types.TokenOpenParen); tok.Type != types.TokenOpenParen {
+		return nil
+	}
 
 	token := p.peek(0)
 	if token.Type != types.TokenCloseParen {
@@ -110,9 +139,13 @@ func (p *Parser) parseFuncCall() ast.NodeFuncCall {
 		p.consume()
 		member := p.expect(types.TokenIdent)
 		module = name
+		if member.Value == nil {
+			return ast.NodeFuncCall{}
+		}
 		name = *member.Value
 	}
-	p.consume() // consume (
+	typeArgs := p.parseTypeArgs()
+	p.expect(types.TokenOpenParen)
 	var args []ast.NodeExpression
 	if token := p.peek(0); token.Type != types.TokenCloseParen {
 		for {
@@ -124,11 +157,45 @@ func (p *Parser) parseFuncCall() ast.NodeFuncCall {
 			p.consume() // consume comma
 		}
 	}
+
 	p.expect(types.TokenCloseParen)
 	return ast.NodeFuncCall{
-		Module: module,
-		Name:   name,
-		Args:   args,
-		Pos:    token.Pos,
+		Module:   module,
+		Name:     name,
+		TypeArgs: typeArgs,
+		Args:     args,
+		Pos:      token.Pos,
+	}
+}
+
+func (p *Parser) parseTypeArgs() []string {
+	if !p.tryConsume(types.TokenLt) {
+		return nil
+	}
+	var typeArgs []string
+	for {
+		typeArgs = append(typeArgs, p.parseType())
+		if !p.tryConsume(types.TokenComma) {
+			break
+		}
+	}
+	p.expect(types.TokenGt)
+	return typeArgs
+}
+
+func (p *Parser) looksLikeTypeArgs(offset int) bool {
+	if p.peek(offset).Type != types.TokenLt {
+		return false
+	}
+	for i := offset + 1; ; i++ {
+		token := p.peek(i)
+		switch token.Type {
+		case types.TokenIdent, types.TokenStar, types.TokenOpenBracket, types.TokenIntLit, types.TokenCloseBracket, types.TokenComma:
+			continue
+		case types.TokenGt:
+			return p.peek(i+1).Type == types.TokenOpenParen
+		default:
+			return false
+		}
 	}
 }

@@ -2,9 +2,11 @@ package codegen
 
 import (
 	"fmt"
+	"strings"
 
 	"github.com/Grizak/Wick/src/internal/ast"
 	"github.com/Grizak/Wick/src/internal/semantic/typesys"
+	"github.com/Grizak/Wick/src/internal/types"
 	"tinygo.org/x/go-llvm"
 )
 
@@ -149,6 +151,18 @@ func (g *Generator) generateReturn(node *ast.NodeReturn) error {
 }
 
 func (g *Generator) generateFuncCall(call *ast.NodeFuncCall) (llvm.Value, error) {
+	genericDecl, genericProgram := g.findGenericFunction(call)
+	if genericDecl != nil {
+		sym, err := g.instantiateGenericFunction(genericDecl, genericProgram, call)
+		if err != nil {
+			return llvm.Value{}, err
+		}
+		return g.emitFuncCall(call, sym)
+	}
+	if len(call.TypeArgs) > 0 {
+		return llvm.Value{}, g.error(fmt.Sprintf("function %s is not generic", call.Name), call.Pos)
+	}
+
 	sym, exists := g.scope.lookup(call.Name)
 	if !exists && g.currentProgram != nil {
 		if m, ok := g.moduleFunctions[programPath(g.currentProgram)]; ok {
@@ -177,6 +191,14 @@ func (g *Generator) generateFuncCall(call *ast.NodeFuncCall) (llvm.Value, error)
 	} else if !exists {
 		return llvm.Value{}, g.error(fmt.Sprintf("undeclared function: %s", call.Name), call.Pos)
 	}
+	if _, ok := sym.symbolType.(*typesys.FunctionType); !ok {
+		return llvm.Value{}, g.error(fmt.Sprintf("'%s' is not callable", call.Name), call.Pos)
+	}
+
+	return g.emitFuncCall(call, sym)
+}
+
+func (g *Generator) emitFuncCall(call *ast.NodeFuncCall, sym Symbol) (llvm.Value, error) {
 	fnType, ok := sym.symbolType.(*typesys.FunctionType)
 	if !ok {
 		return llvm.Value{}, g.error(fmt.Sprintf("'%s' is not callable", call.Name), call.Pos)
@@ -224,4 +246,150 @@ func (g *Generator) generateFuncCall(call *ast.NodeFuncCall) (llvm.Value, error)
 		name = g.newValueName("call")
 	}
 	return g.builder.CreateCall(fnLLVMType, callee, args, name), nil
+}
+
+func (g *Generator) findGenericFunction(call *ast.NodeFuncCall) (*ast.NodeVarDecl, *ast.NodeProgram) {
+	program := g.currentProgram
+	if program == nil {
+		return nil, nil
+	}
+	if call.Module != "" {
+		found := false
+		for _, stmt := range program.Statements {
+			if stmt.Import != nil && stmt.Import.Namespace == call.Module {
+				program = stmt.Import.Program
+				found = true
+				break
+			}
+		}
+		if !found || program == nil {
+			return nil, nil
+		}
+	}
+	for i := range program.Statements {
+		decl := program.Statements[i].VarDecl
+		if decl != nil && decl.Name == call.Name && decl.Expr.FuncDecl != nil &&
+			len(decl.Expr.FuncDecl.TypeParams) > 0 {
+			return decl, program
+		}
+	}
+	return nil, nil
+}
+
+func (g *Generator) instantiateGenericFunction(
+	decl *ast.NodeVarDecl,
+	program *ast.NodeProgram,
+	call *ast.NodeFuncCall,
+) (Symbol, error) {
+	fd := decl.Expr.FuncDecl
+	if len(call.TypeArgs) > 0 && len(call.TypeArgs) != len(fd.TypeParams) {
+		return Symbol{}, g.error(fmt.Sprintf("function %s expects %d type argument(s), got %d",
+			call.Name, len(fd.TypeParams), len(call.TypeArgs)), call.Pos)
+	}
+
+	genericType, err := g.funcDeclType(fd)
+	if err != nil {
+		return Symbol{}, g.error(err.Error(), call.Pos)
+	}
+	required := genericType.RequiredArgCount()
+	if len(call.Args) < required || len(call.Args) > len(genericType.ParamTypes) {
+		return Symbol{}, g.error(fmt.Sprintf("'%s' expects %d to %d argument(s), got %d",
+			call.Name, required, len(genericType.ParamTypes), len(call.Args)), call.Pos)
+	}
+
+	typeArgs := make(map[string]string, len(fd.TypeParams))
+	if len(call.TypeArgs) > 0 {
+		for i, param := range fd.TypeParams {
+			if g.typeChecker.ParseTypeString(call.TypeArgs[i]) == nil {
+				return Symbol{}, g.error(fmt.Sprintf("unknown type argument %q", call.TypeArgs[i]), call.Pos)
+			}
+			typeArgs[param] = call.TypeArgs[i]
+		}
+	} else {
+		argTypes := make([]types.Type, len(call.Args))
+		for i, arg := range call.Args {
+			argTypes[i] = g.typeChecker.InferType(&arg)
+			if argTypes[i] == nil {
+				return Symbol{}, g.error(fmt.Sprintf("cannot determine type of argument %d to function %s",
+					i+1, call.Name), call.Pos)
+			}
+		}
+		inferred, err := typesys.InferTypeArguments(genericType, argTypes)
+		if err != nil {
+			return Symbol{}, g.error(err.Error(), call.Pos)
+		}
+		for param, argType := range inferred {
+			typeArgs[param] = argType.Name()
+		}
+	}
+	typeArgNames := make([]string, len(fd.TypeParams))
+	for i, param := range fd.TypeParams {
+		typeArgNames[i] = typeArgs[param]
+	}
+	key := programPath(program) + "|" + decl.Name + "|" + strings.Join(typeArgNames, ",")
+	if sym, ok := g.genericFunctions[key]; ok {
+		return sym, nil
+	}
+
+	specialized := *fd
+	specialized.TypeParams = nil
+	specialized.Params = append([]ast.NodeParam(nil), fd.Params...)
+	for i := range specialized.Params {
+		if specialized.Params[i].Type != nil {
+			typeName := specializeTypeName(*specialized.Params[i].Type, typeArgs)
+			specialized.Params[i].Type = &typeName
+		}
+	}
+	if specialized.ReturnType != nil {
+		typeName := specializeTypeName(*specialized.ReturnType, typeArgs)
+		specialized.ReturnType = &typeName
+	}
+
+	previousProgram := g.currentProgram
+	g.currentProgram = program
+	fnType, err := g.funcDeclType(&specialized)
+	g.currentProgram = previousProgram
+	if err != nil {
+		return Symbol{}, g.error(err.Error(), call.Pos)
+	}
+	for i, arg := range call.Args {
+		if i >= len(fnType.ParamTypes) {
+			break
+		}
+		argType := g.typeChecker.InferType(&arg)
+		paramType := fnType.ParamTypes[i]
+		if argType == nil {
+			return Symbol{}, g.error(fmt.Sprintf("cannot determine type of argument %d to function %s",
+				i+1, call.Name), call.Pos)
+		}
+		if !argType.Equals(paramType) && !typesys.TryCoerce(argType, paramType) {
+			return Symbol{}, g.error(fmt.Sprintf("function %s argument %d: expected %s, got %s",
+				call.Name, i+1, paramType.Name(), argType.Name()), call.Pos)
+		}
+	}
+	g.currentProgram = program
+	name := fmt.Sprintf("%s_generic_%d", g.functionName(decl.Name, decl.Pos), len(g.genericFunctions))
+	fnValue := llvm.AddFunction(g.module, name, g.llvmType(fnType))
+	sym := Symbol{llvmValue: fnValue, isConst: true, symbolType: fnType}
+	g.genericFunctions[key] = sym
+	err = g.emitFuncBody(&specialized, fnType, fnValue, decl.Name)
+	g.currentProgram = previousProgram
+	if err != nil {
+		delete(g.genericFunctions, key)
+		return Symbol{}, err
+	}
+	return sym, nil
+}
+
+func specializeTypeName(typeName string, typeArgs map[string]string) string {
+	if concrete, ok := typeArgs[typeName]; ok {
+		return concrete
+	}
+	if strings.HasPrefix(typeName, "*") {
+		return "*" + specializeTypeName(typeName[1:], typeArgs)
+	}
+	if close := strings.IndexByte(typeName, ']'); strings.HasPrefix(typeName, "[") && close >= 0 {
+		return typeName[:close+1] + specializeTypeName(typeName[close+1:], typeArgs)
+	}
+	return typeName
 }
