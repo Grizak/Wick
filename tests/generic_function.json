@@ -1,5 +1,6 @@
 {
   "cmd": "build",
   "exit_code": 0,
+  "expected_stdout": "hello generic\n",
   "timeout_seconds": 10
 }
