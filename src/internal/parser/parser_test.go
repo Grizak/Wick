@@ -41,6 +41,32 @@ exit(answer)`)
 	}
 }
 
+func TestParseGenericFunctionDeclarationAndCall(t *testing.T) {
+	program := parse(t, "generic.wk", `fn identity<T>(value: T): T {
+	return value
+}
+fn main(): i32 {
+	let message = identity<string>("hello")
+	return 0
+}`)
+	if len(program.Statements) != 2 {
+		t.Fatalf("got %d statements, want 2", len(program.Statements))
+	}
+
+	identity := program.Statements[0].VarDecl.Expr.FuncDecl
+	if identity == nil || len(identity.TypeParams) != 1 || identity.TypeParams[0] != "T" {
+		t.Fatalf("generic declaration type parameters = %#v, want [T]", identity)
+	}
+	main := program.Statements[1].VarDecl.Expr.FuncDecl
+	if main == nil || len(main.Body.Statements) == 0 {
+		t.Fatalf("unexpected main declaration: %#v", program.Statements[1])
+	}
+	call := main.Body.Statements[0].VarDecl.Expr.FuncCall
+	if call == nil || call.Name != "identity" || len(call.TypeArgs) != 1 || call.TypeArgs[0] != "string" {
+		t.Fatalf("generic call = %#v, want identity<string>(...)", call)
+	}
+}
+
 func TestParseReturnsLocatedSyntaxAndLexerErrors(t *testing.T) {
 	t.Run("syntax error", func(t *testing.T) {
 		_, err := parseWithError(t, "broken.wk", "let value =")

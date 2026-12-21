@@ -1,0 +1,10 @@
+import "std/fmt.wk"
+
+fn main(): i32 {
+  print("hello generic")
+  return 0
+}
+
+fn print<T>(msg: T) {
+  fmt.print(msg)
+}

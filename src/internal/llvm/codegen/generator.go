@@ -44,6 +44,7 @@ type Generator struct {
 	exitFunction      llvm.Value
 	currentProgram    *ast.NodeProgram
 	moduleFunctions   map[string]map[string]Symbol
+	genericFunctions  map[string]Symbol
 	generatedModules  map[string]bool
 	generatingModules map[string]bool
 }
@@ -54,6 +55,7 @@ func NewGenerator(root *ast.NodeProgram) *Generator {
 		typeChecker:       typesys.NewTypeChecker(),
 		scope:             NewScope(nil),
 		moduleFunctions:   make(map[string]map[string]Symbol),
+		genericFunctions:  make(map[string]Symbol),
 		generatedModules:  make(map[string]bool),
 		generatingModules: make(map[string]bool),
 	}
@@ -239,6 +241,9 @@ func (g *Generator) generateModule(program *ast.NodeProgram) error {
 			continue
 		}
 		if stmt.VarDecl == nil || stmt.VarDecl.Expr.FuncDecl == nil {
+			continue
+		}
+		if len(stmt.VarDecl.Expr.FuncDecl.TypeParams) > 0 {
 			continue
 		}
 		if err := g.generateNamedFuncDecl(stmt.VarDecl); err != nil {

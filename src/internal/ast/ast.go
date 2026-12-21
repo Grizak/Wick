@@ -42,10 +42,11 @@ type NodeExpression struct {
 }
 
 type NodeFuncCall struct {
-	Module string
-	Name   string
-	Args   []NodeExpression
-	Pos    types.Position
+	Module   string
+	Name     string
+	TypeArgs []string
+	Args     []NodeExpression
+	Pos      types.Position
 }
 
 type NodeBinExpr struct {
@@ -98,6 +99,7 @@ type NodeContinue struct {
 }
 
 type NodeFuncDecl struct {
+	TypeParams []string
 	Params     []NodeParam
 	Body       NodeBlock
 	Pos        types.Position

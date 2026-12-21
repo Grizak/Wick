@@ -10,12 +10,13 @@ import (
 )
 
 type Parser struct {
-	input    chan types.LexerResult
-	buffer   []types.LexerResult
-	Libs     []string
-	libsSeen map[string]bool
-	sawEOF   bool
-	Diags    []types.Diagnostic
+	input      chan types.LexerResult
+	buffer     []types.LexerResult
+	Libs       []string
+	libsSeen   map[string]bool
+	sawEOF     bool
+	Diags      []types.Diagnostic
+	typeParams map[string]bool
 }
 
 func NewParser() *Parser {
