@@ -61,16 +61,12 @@ func (p *Parser) expect(tokenType types.TokenType) types.Token {
 
 func (p *Parser) peek(offset int) types.Token {
 	utils.Debug(fmt.Sprintf("[peek offset=%d buffer=%d sawEOF=%v]", offset, len(p.buffer), p.sawEOF))
-	if p.sawEOF {
-		return types.Token{Type: types.TokenEOF}
-	}
-
 	if offset < 0 {
 		p.AppendDiag(types.Diagnostic{Err: fmt.Errorf("negative lookahead offset: %d", offset)})
 		return types.Token{}
 	}
 
-	for len(p.buffer) <= offset {
+	for len(p.buffer) <= offset && !p.sawEOF {
 		result, ok := <-p.input
 		if !ok {
 			// The lexer should emit EOF before closing the channel.
@@ -92,36 +88,40 @@ func (p *Parser) peek(offset int) types.Token {
 		}
 	}
 
-	return p.buffer[offset].Token
+	if offset < len(p.buffer) {
+		return p.buffer[offset].Token
+	}
+	return types.Token{Type: types.TokenEOF}
 }
 
 func (p *Parser) consume() types.Token {
 	utils.Debug(fmt.Sprintf("[consume buffer=%d sawEOF=%v]", len(p.buffer), p.sawEOF))
-	if p.sawEOF {
-		return types.Token{Type: types.TokenEOF}
-	}
-
-	if len(p.buffer) == 0 {
-		result, ok := <-p.input
-		if !ok {
-			p.AppendDiag(types.Diagnostic{Err: fmt.Errorf("lexer input closed before EOF (consume)")})
-			return types.Token{}
-		}
+	if len(p.buffer) > 0 {
+		result := p.buffer[0]
+		p.buffer = p.buffer[1:]
 		if result.Err != nil {
 			p.AppendDiag(types.Diagnostic{Err: result.Err})
 			return types.Token{}
 		}
+		if result.Token.Type == types.TokenEOF {
+			p.sawEOF = true
+		}
 		return result.Token
 	}
 
-	result := p.buffer[0]
-	p.buffer = p.buffer[1:]
+	if p.sawEOF {
+		return types.Token{Type: types.TokenEOF}
+	}
 
+	result, ok := <-p.input
+	if !ok {
+		p.AppendDiag(types.Diagnostic{Err: fmt.Errorf("lexer input closed before EOF (consume)")})
+		return types.Token{}
+	}
 	if result.Err != nil {
 		p.AppendDiag(types.Diagnostic{Err: result.Err})
 		return types.Token{}
 	}
-
 	if result.Token.Type == types.TokenEOF {
 		p.sawEOF = true
 	}
@@ -130,11 +130,10 @@ func (p *Parser) consume() types.Token {
 
 func (p *Parser) tryConsume(tokenType types.TokenType) bool {
 	utils.Debug(fmt.Sprintf("[tryConsume want=%s buffer=%d sawEOF=%v]", tokenType, len(p.buffer), p.sawEOF))
-	if p.sawEOF {
-		return false
-	}
-
 	if len(p.buffer) == 0 {
+		if p.sawEOF {
+			return false
+		}
 		result, ok := <-p.input
 		if !ok {
 			p.AppendDiag(types.Diagnostic{Err: fmt.Errorf("lexer input closed before EOF (tryConsume)")})

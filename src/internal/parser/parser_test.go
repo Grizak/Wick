@@ -67,6 +67,21 @@ fn main(): i32 {
 	}
 }
 
+func TestParseComparisonBeforeEOFAfterTypeArgumentLookahead(t *testing.T) {
+	program := parse(t, "comparison.wk", "let value = a < missing")
+	expr := program.Statements[0].VarDecl.Expr
+	comparison := expr.BinExpr
+	if comparison == nil || comparison.Op != types.BinOpLt {
+		t.Fatalf("initializer = %#v, want a less-than comparison", expr)
+	}
+	if comparison.Left.Ident == nil || *comparison.Left.Ident != "a" {
+		t.Fatalf("left operand = %#v, want identifier a", comparison.Left)
+	}
+	if comparison.Right.Ident == nil || *comparison.Right.Ident != "missing" {
+		t.Fatalf("right operand = %#v, want identifier missing", comparison.Right)
+	}
+}
+
 func TestParseGenericFunctionTypeParameterNames(t *testing.T) {
 	t.Run("distinct parameters", func(t *testing.T) {
 		program := parse(t, "generic.wk", `fn pair<T, U>(first: T, second: U) {
