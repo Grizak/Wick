@@ -138,6 +138,10 @@ func (p *Parser) parseFactor() ast.NodeExpression {
 			}
 			name = *member.Value
 		}
+		var typeArgs []string
+		if p.peek(0).Type == types.TokenLt && p.looksLikeTypeArgs(0) {
+			typeArgs = p.parseTypeArgs()
+		}
 		// Check if this is a function call
 		if token := p.peek(0); token.Type == types.TokenOpenParen {
 			p.consume() // consume (
@@ -155,10 +159,11 @@ func (p *Parser) parseFactor() ast.NodeExpression {
 			p.expect(types.TokenCloseParen)
 			return ast.NodeExpression{
 				FuncCall: &ast.NodeFuncCall{
-					Module: module,
-					Name:   name,
-					Args:   args,
-					Pos:    token.Pos,
+					Module:   module,
+					Name:     name,
+					TypeArgs: typeArgs,
+					Args:     args,
+					Pos:      token.Pos,
 				},
 			}
 		}

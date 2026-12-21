@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- Added generic types on functions
+
 ## [v5.1.7] - 2026-12-15
 
 - Update the linguist config to make github not see a bunch of header files I didn't write

@@ -5,6 +5,10 @@ import "github.com/Grizak/Wick/src/internal/types"
 // FloatType represents a 64-bit floating point
 type FloatType struct{}
 
+type Float64Type struct {
+	FloatType
+}
+
 func (t *FloatType) Name() string {
 	return "float"
 }

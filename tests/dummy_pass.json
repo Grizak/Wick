@@ -2,6 +2,7 @@
   "cmd": "build",
   "args": [],
   "exit_code": 0,
+  "expected_stdout": "hello\n",
   "stdout_contains": [],
   "stderr_contains": [],
   "diagnostics": [],

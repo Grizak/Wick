@@ -65,3 +65,42 @@ func TestParseRuntimeHeadersRejectsUnsupportedFunctionTypes(t *testing.T) {
 		t.Fatalf("error = %v, want unsupported C type with header location", err)
 	}
 }
+
+func TestResolveRuntimeHeaderPathUsesRegisteredHeader(t *testing.T) {
+	dir := t.TempDir()
+	header := filepath.Join(dir, "runtime.h")
+	headerPaths := map[string]string{header: header}
+
+	got, ok := resolveRuntimeHeaderPath("runtime.h", headerPaths)
+	if !ok {
+		t.Fatal("runtime header location was not resolved")
+	}
+	if got != header {
+		t.Fatalf("resolved header = %q, want %q", got, header)
+	}
+}
+
+func BenchmarkParseRuntimeHeaders(b *testing.B) {
+	dir := b.TempDir()
+	headers := map[string]string{
+		"runtime.h": `int main(int argc, char **argv);
+void print(const char *message);
+void set_status(int);`,
+		"args.h": `int args_get_argc(void);
+char **args_get_argv();`,
+	}
+	for name, content := range headers {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0600); err != nil {
+			b.Fatal(err)
+		}
+	}
+
+	b.ReportAllocs()
+	b.ResetTimer()
+
+	for i := 0; i < b.N; i++ {
+		if _, err := parseRuntimeHeaders(dir); err != nil {
+			b.Fatal(err)
+		}
+	}
+}

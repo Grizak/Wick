@@ -21,8 +21,12 @@ func (p *Parser) parseIdent(token types.Token) *ast.NodeStatement {
 	case types.TokenDot:
 		call := p.parseFuncCall()
 		return &ast.NodeStatement{FuncCall: &call}
-	default:
-		p.error("expected `=` or `(` after identifier", token)
-		return nil
+	case types.TokenLt:
+		if p.looksLikeTypeArgs(1) {
+			call := p.parseFuncCall()
+			return &ast.NodeStatement{FuncCall: &call}
+		}
 	}
+	p.error("expected `=`, `(`, or type arguments after identifier", token)
+	return nil
 }

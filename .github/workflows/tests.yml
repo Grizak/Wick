@@ -23,6 +23,14 @@ jobs:
           ref: ${{ github.head_ref }}
           submodules: true
 
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 20
+
+      - uses: pnpm/action-setup@v2
+        with:
+          version: 10
+
       - name: Pull Forgejo
         run: |
           git lfs pull
@@ -55,4 +63,4 @@ jobs:
 
       - name: Run tests
         run: |
-          make test
+          make test -j"$(nproc)"

@@ -116,7 +116,7 @@ func (g *Generator) generateExpression(expr ast.NodeExpression) (llvm.Value, err
 			return llvm.Value{}, g.error(err.Error(), expr.Pos)
 		}
 		name := g.functionName("", expr.FuncDecl.Pos)
-		fnValue := llvm.AddFunction(g.module, name, g.llvmType(fnType))
+		fnValue := llvm.AddFunction(g.module, name, g.llvmFunctionType(fnType))
 		if err := g.emitFuncBody(expr.FuncDecl, fnType, fnValue, ""); err != nil {
 			return llvm.Value{}, err
 		}

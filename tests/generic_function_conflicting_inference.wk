@@ -1,0 +1,7 @@
+fn same<T>(left: T, right: T) {
+}
+
+fn main(): i32 {
+  same("text", 1)
+  return 0
+}
