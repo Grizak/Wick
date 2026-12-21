@@ -46,10 +46,10 @@
   },
   "devDependencies": {
     "@types/mocha": "^10.0.10",
-    "@types/node": "^26.6.11",
-    "@types/vscode": "^1.85.0",
+    "@types/node": "^26.6.12",
+    "@types/vscode": "^1.150.0",
     "esbuild": "^0.28.2",
-    "typescript": "^5.3.0"
+    "typescript": "^5.9.3"
   },
   "publisher": "Grizak"
 }
