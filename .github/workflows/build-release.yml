@@ -192,7 +192,7 @@ jobs:
       - name: Test
         if: github.ref_type != 'tag'
         run: |
-          make test-e2e
+          make test -j$(nproc)
 
       - name: Check git status
         if: github.ref_type != 'tag'
@@ -295,7 +295,7 @@ jobs:
       - name: Test
         if: github.ref_type != 'tag'
         run: |
-          make test-e2e
+          make test -j$(nproc)
       - name: Check git status
         if: github.ref_type != 'tag'
         run: |
@@ -380,7 +380,7 @@ jobs:
       - name: Test
         if: github.ref_type != 'tag'
         run: |
-          make test-e2e
+          make test -j$(nproc)
       - name: Check git status
         if: github.ref_type != 'tag'
         run: |
