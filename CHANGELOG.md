@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [v5.2.0] - 2026-12-21
+
 - Added generic types on functions
 
 ## [v5.1.7] - 2026-12-15
