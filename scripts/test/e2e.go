@@ -135,6 +135,9 @@ func main() {
 				return
 			}
 			outFile := filepath.Join(outDir, "out")
+			if runtime.GOOS == "windows" {
+				outFile += ".exe"
+			}
 			if err := os.Remove(outFile); err != nil && !os.IsNotExist(err) {
 				problems <- Problem{base, fmt.Sprintf("failed to remove previous output: %v\n", err)}
 				return
