@@ -18,44 +18,55 @@ type Scope struct {
 	parent  *Scope
 }
 
+type moduleEnvironment struct {
+	globalScope *Scope
+	typeChecker *typesys.TypeChecker
+}
+
 type Symbol struct {
-	llvmValue   llvm.Value
-	isConst     bool
-	symbolType  types.Type
-	staticValue any
+	llvmValue      llvm.Value
+	isConst        bool
+	symbolType     types.Type
+	staticValue    any
+	genericDecl    *ast.NodeVarDecl
+	genericProgram *ast.NodeProgram
 }
 
 type Generator struct {
-	root              *ast.NodeProgram
-	fileName          string
-	typeChecker       *typesys.TypeChecker
-	target            target.Target
-	module            llvm.Module
-	builder           llvm.Builder
-	context           llvm.Context
-	scope             *Scope
-	globalScope       *Scope
-	currentFuncReturn types.Type
-	loopEndBlock      llvm.BasicBlock
-	loopNextBlock     llvm.BasicBlock
-	stringCount       int
-	blockCount        int
-	valueCount        int
-	exitFunction      llvm.Value
-	currentProgram    *ast.NodeProgram
-	moduleFunctions   map[string]map[string]Symbol
-	generatedModules  map[string]bool
-	generatingModules map[string]bool
+	root               *ast.NodeProgram
+	fileName           string
+	typeChecker        *typesys.TypeChecker
+	target             target.Target
+	module             llvm.Module
+	builder            llvm.Builder
+	context            llvm.Context
+	scope              *Scope
+	globalScope        *Scope
+	currentFuncReturn  types.Type
+	loopEndBlock       llvm.BasicBlock
+	loopNextBlock      llvm.BasicBlock
+	stringCount        int
+	blockCount         int
+	valueCount         int
+	exitFunction       llvm.Value
+	currentProgram     *ast.NodeProgram
+	moduleFunctions    map[string]map[string]Symbol
+	moduleEnvironments map[string]moduleEnvironment
+	genericFunctions   map[string]Symbol
+	generatedModules   map[string]bool
+	generatingModules  map[string]bool
 }
 
 func NewGenerator(root *ast.NodeProgram) *Generator {
 	return &Generator{
-		root:              root,
-		typeChecker:       typesys.NewTypeChecker(),
-		scope:             NewScope(nil),
-		moduleFunctions:   make(map[string]map[string]Symbol),
-		generatedModules:  make(map[string]bool),
-		generatingModules: make(map[string]bool),
+		root:               root,
+		typeChecker:        typesys.NewTypeChecker(),
+		scope:              NewScope(nil),
+		moduleFunctions:    make(map[string]map[string]Symbol),
+		moduleEnvironments: make(map[string]moduleEnvironment),
+		genericFunctions:   make(map[string]Symbol),
+		generatedModules:   make(map[string]bool),
+		generatingModules:  make(map[string]bool),
 	}
 }
 
@@ -224,6 +235,39 @@ func (g *Generator) generateModule(program *ast.NodeProgram) error {
 		return err
 	}
 	g.moduleFunctions[modulePath] = make(map[string]Symbol)
+
+	// Register extern and ordinary function signatures before any generic
+	// signatures or ordinary bodies are processed. Function defaults may call
+	// declarations that occur elsewhere in the module.
+	for _, stmt := range program.Statements {
+		if stmt.Extern != nil {
+			if err := g.generateExtern(stmt.Extern); err != nil {
+				return err
+			}
+		}
+	}
+	for _, stmt := range program.Statements {
+		if stmt.VarDecl == nil || stmt.VarDecl.Expr.FuncDecl == nil ||
+			len(stmt.VarDecl.Expr.FuncDecl.TypeParams) > 0 {
+			continue
+		}
+		if _, err := g.registerNamedFuncDecl(stmt.VarDecl); err != nil {
+			return err
+		}
+	}
+	for _, stmt := range program.Statements {
+		if stmt.VarDecl == nil || stmt.VarDecl.Expr.FuncDecl == nil ||
+			len(stmt.VarDecl.Expr.FuncDecl.TypeParams) == 0 {
+			continue
+		}
+		if err := g.generateNamedFuncDecl(stmt.VarDecl); err != nil {
+			return err
+		}
+	}
+	g.moduleEnvironments[modulePath] = moduleEnvironment{
+		globalScope: g.globalScope,
+		typeChecker: g.typeChecker,
+	}
 	for _, stmt := range program.Statements {
 		utils.Debug(fmt.Sprintf("MODULE STMT: file=%s Extern=%v VarDecl=%v FuncDeclInVar=%v Import=%v\n",
 			programPath(program),
@@ -233,22 +277,25 @@ func (g *Generator) generateModule(program *ast.NodeProgram) error {
 			stmt.Import != nil),
 		)
 		if stmt.Extern != nil {
-			if err := g.generateExtern(stmt.Extern); err != nil {
-				return err
-			}
 			continue
 		}
 		if stmt.VarDecl == nil || stmt.VarDecl.Expr.FuncDecl == nil {
 			continue
 		}
-		if err := g.generateNamedFuncDecl(stmt.VarDecl); err != nil {
-			return err
+		if len(stmt.VarDecl.Expr.FuncDecl.TypeParams) > 0 {
+			continue
 		}
 		symbol, exists := g.scope.lookup(stmt.VarDecl.Name)
 		if !exists {
 			return g.error(fmt.Sprintf("failed to register module function: %s", stmt.VarDecl.Name), stmt.VarDecl.Pos)
 		}
-		g.moduleFunctions[modulePath][stmt.VarDecl.Name] = symbol
+		fnType, ok := symbol.symbolType.(*typesys.FunctionType)
+		if !ok {
+			return g.error(fmt.Sprintf("function expression inferred non-function type"), stmt.VarDecl.Pos)
+		}
+		if err := g.emitFuncBody(stmt.VarDecl.Expr.FuncDecl, fnType, symbol.llvmValue, stmt.VarDecl.Name); err != nil {
+			return err
+		}
 	}
 	g.generatedModules[modulePath] = true
 	return nil
@@ -382,11 +429,7 @@ func (g *Generator) llvmType(t types.Type) llvm.Type {
 	case typesys.VoidType, *typesys.VoidType:
 		return g.context.VoidType()
 	case *typesys.FunctionType:
-		params := make([]llvm.Type, len(t.ParamTypes))
-		for i, param := range t.ParamTypes {
-			params[i] = g.llvmType(param)
-		}
-		return llvm.FunctionType(g.llvmType(t.ReturnType), params, false)
+		return llvm.PointerType(g.llvmFunctionType(t), 0)
 	case *typesys.PointerType:
 		return llvm.PointerType(g.llvmType(t.PointsTo), 0)
 	case *typesys.ArrayType:
@@ -398,10 +441,15 @@ func (g *Generator) llvmType(t types.Type) llvm.Type {
 	}
 }
 
-func (g *Generator) llvmStorageType(t types.Type) llvm.Type {
-	if _, ok := t.(*typesys.FunctionType); ok {
-		return llvm.PointerType(g.context.Int8Type(), 0)
+func (g *Generator) llvmFunctionType(t *typesys.FunctionType) llvm.Type {
+	params := make([]llvm.Type, len(t.ParamTypes))
+	for i, param := range t.ParamTypes {
+		params[i] = g.llvmType(param)
 	}
+	return llvm.FunctionType(g.llvmType(t.ReturnType), params, false)
+}
+
+func (g *Generator) llvmStorageType(t types.Type) llvm.Type {
 	return g.llvmType(t)
 }
 

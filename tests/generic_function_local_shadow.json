@@ -1,0 +1,6 @@
+{
+  "cmd": "build",
+  "exit_code": 0,
+  "expected_stdout": "",
+  "timeout_seconds": 10
+}

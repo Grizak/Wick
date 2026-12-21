@@ -30,6 +30,7 @@ type Spec struct {
 	Stdin string `json:"stdin,omitempty"`
 
 	ExitCode       int      `json:"exit_code"`
+	ExpectedStdout *string  `json:"expected_stdout"`
 	StdoutContains []string `json:"stdout_contains,omitempty"`
 	StderrContains []string `json:"stderr_contains,omitempty"`
 
@@ -57,6 +58,10 @@ func loadSpec(filename string) (Spec, error) {
 	}
 	err = json.Unmarshal(file, &spec)
 	return spec, err
+}
+
+func normalizeStdout(stdout string) string {
+	return strings.ReplaceAll(stdout, "\r\n", "\n")
 }
 
 // Matches: file:10:5: error: expected ;
@@ -118,11 +123,25 @@ func main() {
 				problems <- Problem{base, fmt.Sprintf("failed to load spec %s: %v\n", jsonFile, err)}
 				return
 			}
+			if spec.ExpectedStdout == nil {
+				problems <- Problem{base, "missing expected_stdout in test spec\n"}
+				return
+			}
 
 			// Run: <binary> <cmd> <args...> <file> -o /tmp/wick-test/<base>/out
 			outDir := filepath.Join(os.TempDir(), "wick-test", base)
-			_ = os.MkdirAll(outDir, 0o755)
+			if err := os.MkdirAll(outDir, 0o755); err != nil {
+				problems <- Problem{base, fmt.Sprintf("failed to create output directory: %v\n", err)}
+				return
+			}
 			outFile := filepath.Join(outDir, "out")
+			if runtime.GOOS == "windows" {
+				outFile += ".exe"
+			}
+			if err := os.Remove(outFile); err != nil && !os.IsNotExist(err) {
+				problems <- Problem{base, fmt.Sprintf("failed to remove previous output: %v\n", err)}
+				return
+			}
 
 			args := append([]string{spec.Cmd}, spec.Args...)
 			args = append(args, wkFile, "-o", outFile)
@@ -186,6 +205,32 @@ func main() {
 					if line != exp.Line || col != exp.Column || m[3] != exp.Severity || !strings.Contains(m[4], exp.Contains) {
 						problems <- Problem{base, fmt.Sprintf("diag %d expected %d:%d %s contains %q, got %s:%s %s: %s\n", i, exp.Line, exp.Column, exp.Severity, exp.Contains, m[1], m[2], m[3], m[4])}
 					}
+				}
+			}
+
+			if exitCode == 0 {
+				runCtx, runCancel := context.WithTimeout(context.Background(), time.Duration(timeout)*time.Second)
+				program := exec.CommandContext(runCtx, outFile)
+				var stderr strings.Builder
+				program.Stderr = &stderr
+				stdout, runErr := program.Output()
+				runCancel()
+
+				if runCtx.Err() == context.DeadlineExceeded {
+					problems <- Problem{base, fmt.Sprintf("program timed out after %ds\n", timeout)}
+					return
+				}
+				if program.ProcessState == nil {
+					problems <- Problem{base, fmt.Sprintf("program did not start: %v\n", runErr)}
+					return
+				}
+				if runErr != nil {
+					problems <- Problem{base, fmt.Sprintf("program exited with code %d\nstdout:\n%s\nstderr:\n%s\n", program.ProcessState.ExitCode(), stdout, stderr.String())}
+					return
+				}
+				actualStdout := normalizeStdout(string(stdout))
+				if actualStdout != *spec.ExpectedStdout {
+					problems <- Problem{base, fmt.Sprintf("expected stdout %q, got %q\n", *spec.ExpectedStdout, actualStdout)}
 				}
 			}
 		}(e)

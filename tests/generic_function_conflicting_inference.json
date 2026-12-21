@@ -1,0 +1,15 @@
+{
+  "cmd": "build",
+  "exit_code": 1,
+  "expected_stdout": "",
+  "stdout_contains": ["type parameter T inferred as string", "int from argument 2"],
+  "diagnostics": [
+    {
+      "line": 5,
+      "column": 3,
+      "severity": "error",
+      "contains": "type parameter T inferred as string"
+    }
+  ],
+  "timeout_seconds": 10
+}

@@ -8,4 +8,4 @@ toolchains/** filter=lfs diff=lfs merge=lfs -text linguist-vendored=true
 src/internal/llvm/toolchain/libc/** filter=lfs diff=lfs merge=lfs -text linguist-vendored=true
 install/*/lib/** filter=lfs diff=lfs merge=lfs -text linguist-vendored=true
 src/internal/llvm/toolchain/runtime/** filter=lfs diff=lfs merge=lfs -text linguist-vendored=true
-src/internal/llvm/toolchain/include/** linguist-generated=true
+src/internal/llvm/toolchain/include/** linguist-generated=true linguist-vendored=true

@@ -1,0 +1,15 @@
+{
+  "cmd": "build",
+  "exit_code": 1,
+  "expected_stdout": "",
+  "stdout_contains": ["expected int, got string"],
+  "diagnostics": [
+    {
+      "line": 4,
+      "column": 3,
+      "severity": "error",
+      "contains": "expected int, got string"
+    }
+  ],
+  "timeout_seconds": 10
+}

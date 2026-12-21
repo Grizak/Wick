@@ -59,7 +59,7 @@ The compilation pipeline is:
 
 ## Tests
 
-Because this compiler depends on the llvm toolchain in src/internal/llvm/toolchain/lib, tests are run using the Makefile's test target in the root of the project. The Makefile sets up the environment and runs tests with `go test ./src/...`.
+Because this compiler depends on the llvm toolchain in src/internal/llvm/toolchain/lib, tests are run using the Makefile's test target in the root of the project. The Makefile sets up the environment and runs tests with `go test ./src/...`. (I would strongly recommend using `-j$(nproc)` to run tests in parallel.)
 
 - Write tests for all new features and bug fixes.
 - Write tests for edge cases and error conditions.

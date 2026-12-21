@@ -9,3 +9,4 @@ node_modules
 project.zip
 
 *.log
+*.patch

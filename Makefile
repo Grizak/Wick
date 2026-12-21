@@ -30,7 +30,7 @@ GO_LDFLAGS += -extldflags=-static
 endif
 
 TEST_FLAGS ?=
-TEST_PKGS  ?= ./src/...
+TEST_PKGS  ?= ./...
 
 GORELEASER_FLAGS ?=
 
@@ -67,7 +67,13 @@ test-e2e: dev
 	go build -o $(E2E_BIN) ./scripts/test/e2e.go
 	$(E2E_BIN) --binary $(E2E_BINARY) --testDir tests/
 
-test: test-go test-e2e
+test-node:
+	@command -v node >/dev/null 2>&1 || { echo >&2 "Node.js is required but not installed. Aborting."; exit 1; }
+	@command -v pnpm >/dev/null 2>&1 || { echo >&2 "pnpm is required but not installed. Aborting."; exit 1; }
+	pnpm install --prefix editors/vscode
+	pnpm --prefix editors/vscode run test
+
+test: test-go test-e2e test-node
 
 assets:
 	@mkdir -p $(dir $(DEV_OUT))
