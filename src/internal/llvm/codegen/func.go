@@ -361,23 +361,11 @@ func (g *Generator) instantiateGenericFunction(
 		return sym, nil
 	}
 
-	specialized := *fd
-	specialized.TypeParams = nil
-	specialized.Params = append([]ast.NodeParam(nil), fd.Params...)
-	for i := range specialized.Params {
-		if specialized.Params[i].Type != nil {
-			typeName := specializeTypeName(*specialized.Params[i].Type, typeArgs)
-			specialized.Params[i].Type = &typeName
-		}
-	}
-	if specialized.ReturnType != nil {
-		typeName := specializeTypeName(*specialized.ReturnType, typeArgs)
-		specialized.ReturnType = &typeName
-	}
+	specialized := cloneSpecializedFunctionDecl(fd, typeArgs)
 
 	previousProgram := g.currentProgram
 	g.currentProgram = program
-	fnType, err := g.funcDeclType(&specialized)
+	fnType, err := g.funcDeclType(specialized)
 	g.currentProgram = previousProgram
 	if err != nil {
 		return Symbol{}, g.error(err.Error(), call.Pos)
@@ -402,7 +390,7 @@ func (g *Generator) instantiateGenericFunction(
 	fnValue := llvm.AddFunction(g.module, name, g.llvmType(fnType))
 	sym := Symbol{llvmValue: fnValue, isConst: true, symbolType: fnType}
 	g.genericFunctions[key] = sym
-	err = g.emitFuncBody(&specialized, fnType, fnValue, decl.Name)
+	err = g.emitFuncBody(specialized, fnType, fnValue, decl.Name)
 	g.currentProgram = previousProgram
 	if err != nil {
 		delete(g.genericFunctions, key)

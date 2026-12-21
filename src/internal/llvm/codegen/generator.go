@@ -229,6 +229,17 @@ func (g *Generator) generateModule(program *ast.NodeProgram) error {
 	}
 	g.moduleFunctions[modulePath] = make(map[string]Symbol)
 	for _, stmt := range program.Statements {
+		if stmt.VarDecl == nil || stmt.VarDecl.Expr.FuncDecl == nil ||
+			len(stmt.VarDecl.Expr.FuncDecl.TypeParams) == 0 {
+			continue
+		}
+		fnType, err := g.funcDeclType(stmt.VarDecl.Expr.FuncDecl)
+		if err != nil {
+			return g.error(err.Error(), stmt.VarDecl.Pos)
+		}
+		g.typeChecker.Environment().Define(stmt.VarDecl.Name, fnType)
+	}
+	for _, stmt := range program.Statements {
 		utils.Debug(fmt.Sprintf("MODULE STMT: file=%s Extern=%v VarDecl=%v FuncDeclInVar=%v Import=%v\n",
 			programPath(program),
 			stmt.Extern != nil,

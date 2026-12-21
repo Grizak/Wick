@@ -1,10 +1,19 @@
 import "std/fmt.wk"
 
+fn identity<U>(value: U): U {
+  return value
+}
+
 fn main(): i32 {
   print("hello generic")
   return 0
 }
 
 fn print<T>(msg: T) {
-  fmt.print(msg)
+  let local: T = msg
+  let callback = fn(value: T): T {
+    return value
+  }
+  let copied = identity<T>(callback(local))
+  fmt.print(copied)
 }
