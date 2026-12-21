@@ -19,10 +19,12 @@ type Scope struct {
 }
 
 type Symbol struct {
-	llvmValue   llvm.Value
-	isConst     bool
-	symbolType  types.Type
-	staticValue any
+	llvmValue      llvm.Value
+	isConst        bool
+	symbolType     types.Type
+	staticValue    any
+	genericDecl    *ast.NodeVarDecl
+	genericProgram *ast.NodeProgram
 }
 
 type Generator struct {

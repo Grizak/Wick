@@ -1,0 +1,12 @@
+import "std/fmt.wk"
+
+fn render<T>(msg: T) {
+  fmt.print(msg)
+}
+
+fn main(): i32 {
+  let render = fn(msg: i64) {
+  }
+  render(42)
+  return 0
+}

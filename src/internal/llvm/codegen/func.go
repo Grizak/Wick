@@ -12,6 +12,23 @@ import (
 
 func (g *Generator) generateNamedFuncDecl(decl *ast.NodeVarDecl) error {
 	fd := decl.Expr.FuncDecl
+	if len(fd.TypeParams) > 0 {
+		fnType, err := g.funcDeclType(fd)
+		if err != nil {
+			return g.error(err.Error(), decl.Pos)
+		}
+		sym := Symbol{
+			isConst:        true,
+			symbolType:     fnType,
+			genericDecl:    decl,
+			genericProgram: g.currentProgram,
+		}
+		if err := g.scope.declare(decl.Name, sym); err != nil {
+			return g.error(err.Error(), decl.Pos)
+		}
+		g.typeChecker.Environment().Define(decl.Name, fnType)
+		return nil
+	}
 	fnType, err := g.funcDeclType(fd)
 	if err != nil {
 		return g.error(err.Error(), decl.Pos)
@@ -159,6 +176,14 @@ func (g *Generator) generateFuncCall(call *ast.NodeFuncCall) (llvm.Value, error)
 		}
 		return g.emitFuncCall(call, sym)
 	}
+	if call.Module == "" {
+		if sym, exists := g.scope.lookup(call.Name); exists {
+			if len(call.TypeArgs) > 0 {
+				return llvm.Value{}, g.error(fmt.Sprintf("function %s is not generic", call.Name), call.Pos)
+			}
+			return g.emitFuncCall(call, sym)
+		}
+	}
 	if len(call.TypeArgs) > 0 {
 		return llvm.Value{}, g.error(fmt.Sprintf("function %s is not generic", call.Name), call.Pos)
 	}
@@ -249,6 +274,11 @@ func (g *Generator) emitFuncCall(call *ast.NodeFuncCall, sym Symbol) (llvm.Value
 }
 
 func (g *Generator) findGenericFunction(call *ast.NodeFuncCall) (*ast.NodeVarDecl, *ast.NodeProgram) {
+	if call.Module == "" {
+		if sym, exists := g.scope.lookup(call.Name); exists {
+			return sym.genericDecl, sym.genericProgram
+		}
+	}
 	program := g.currentProgram
 	if program == nil {
 		return nil, nil
