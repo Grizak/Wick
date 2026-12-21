@@ -38,8 +38,10 @@
     ]
   },
   "scripts": {
+    "check:engines": "node -e \"const p=require('./package.json');const e=p.engines.vscode.replace(/^[^0-9]*/,'');const t=p.devDependencies['@types/vscode'].replace(/^[^0-9]*/,'');if(e!==t){console.error('engines.vscode ('+e+') != @types/vscode ('+t+')');process.exit(1)}\"",
     "compile": "node esbuild.js",
-    "watch": "tsc -watch -p ./"
+    "watch": "tsc -watch -p ./",
+    "test": "pnpm run check:engines"
   },
   "dependencies": {
     "vscode-languageclient": "^9.0.1"
@@ -47,9 +49,10 @@
   "devDependencies": {
     "@types/mocha": "^10.0.10",
     "@types/node": "^26.6.12",
-    "@types/vscode": "^1.150.0",
+    "@types/vscode": "1.85.0",
     "esbuild": "^0.28.2",
     "typescript": "^5.9.3"
   },
-  "publisher": "Grizak"
+  "publisher": "Grizak",
+  "packageManager": "pnpm@10.34.9"
 }
