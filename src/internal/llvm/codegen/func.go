@@ -317,7 +317,12 @@ func (g *Generator) instantiateGenericFunction(
 			call.Name, len(fd.TypeParams), len(call.TypeArgs)), call.Pos)
 	}
 
+	restoreEnvironment, err := g.switchProgramEnvironment(program)
+	if err != nil {
+		return Symbol{}, g.error(err.Error(), call.Pos)
+	}
 	genericType, err := g.funcDeclType(fd)
+	restoreEnvironment()
 	if err != nil {
 		return Symbol{}, g.error(err.Error(), call.Pos)
 	}
@@ -363,10 +368,12 @@ func (g *Generator) instantiateGenericFunction(
 
 	specialized := cloneSpecializedFunctionDecl(fd, typeArgs)
 
-	previousProgram := g.currentProgram
-	g.currentProgram = program
+	restoreEnvironment, err = g.switchProgramEnvironment(program)
+	if err != nil {
+		return Symbol{}, g.error(err.Error(), call.Pos)
+	}
 	fnType, err := g.funcDeclType(specialized)
-	g.currentProgram = previousProgram
+	restoreEnvironment()
 	if err != nil {
 		return Symbol{}, g.error(err.Error(), call.Pos)
 	}
@@ -385,18 +392,47 @@ func (g *Generator) instantiateGenericFunction(
 				call.Name, i+1, paramType.Name(), argType.Name()), call.Pos)
 		}
 	}
-	g.currentProgram = program
+
+	restoreEnvironment, err = g.switchProgramEnvironment(program)
+	if err != nil {
+		return Symbol{}, g.error(err.Error(), call.Pos)
+	}
 	name := fmt.Sprintf("%s_generic_%d", g.functionName(decl.Name, decl.Pos), len(g.genericFunctions))
 	fnValue := llvm.AddFunction(g.module, name, g.llvmType(fnType))
 	sym := Symbol{llvmValue: fnValue, isConst: true, symbolType: fnType}
 	g.genericFunctions[key] = sym
 	err = g.emitFuncBody(specialized, fnType, fnValue, decl.Name)
-	g.currentProgram = previousProgram
+	restoreEnvironment()
 	if err != nil {
 		delete(g.genericFunctions, key)
 		return Symbol{}, err
 	}
 	return sym, nil
+}
+
+func (g *Generator) switchProgramEnvironment(program *ast.NodeProgram) (func(), error) {
+	modulePath := programPath(program)
+	environment, exists := g.moduleEnvironments[modulePath]
+	if !exists {
+		return nil, fmt.Errorf("missing code generation environment for module %q", modulePath)
+	}
+
+	previousProgram := g.currentProgram
+	previousScope := g.scope
+	previousGlobalScope := g.globalScope
+	previousTypeChecker := g.typeChecker
+
+	g.currentProgram = program
+	g.scope = environment.globalScope
+	g.globalScope = environment.globalScope
+	g.typeChecker = environment.typeChecker
+
+	return func() {
+		g.currentProgram = previousProgram
+		g.scope = previousScope
+		g.globalScope = previousGlobalScope
+		g.typeChecker = previousTypeChecker
+	}, nil
 }
 
 func specializeTypeName(typeName string, typeArgs map[string]string) string {

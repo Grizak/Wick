@@ -18,6 +18,11 @@ type Scope struct {
 	parent  *Scope
 }
 
+type moduleEnvironment struct {
+	globalScope *Scope
+	typeChecker *typesys.TypeChecker
+}
+
 type Symbol struct {
 	llvmValue      llvm.Value
 	isConst        bool
@@ -28,38 +33,40 @@ type Symbol struct {
 }
 
 type Generator struct {
-	root              *ast.NodeProgram
-	fileName          string
-	typeChecker       *typesys.TypeChecker
-	target            target.Target
-	module            llvm.Module
-	builder           llvm.Builder
-	context           llvm.Context
-	scope             *Scope
-	globalScope       *Scope
-	currentFuncReturn types.Type
-	loopEndBlock      llvm.BasicBlock
-	loopNextBlock     llvm.BasicBlock
-	stringCount       int
-	blockCount        int
-	valueCount        int
-	exitFunction      llvm.Value
-	currentProgram    *ast.NodeProgram
-	moduleFunctions   map[string]map[string]Symbol
-	genericFunctions  map[string]Symbol
-	generatedModules  map[string]bool
-	generatingModules map[string]bool
+	root               *ast.NodeProgram
+	fileName           string
+	typeChecker        *typesys.TypeChecker
+	target             target.Target
+	module             llvm.Module
+	builder            llvm.Builder
+	context            llvm.Context
+	scope              *Scope
+	globalScope        *Scope
+	currentFuncReturn  types.Type
+	loopEndBlock       llvm.BasicBlock
+	loopNextBlock      llvm.BasicBlock
+	stringCount        int
+	blockCount         int
+	valueCount         int
+	exitFunction       llvm.Value
+	currentProgram     *ast.NodeProgram
+	moduleFunctions    map[string]map[string]Symbol
+	moduleEnvironments map[string]moduleEnvironment
+	genericFunctions   map[string]Symbol
+	generatedModules   map[string]bool
+	generatingModules  map[string]bool
 }
 
 func NewGenerator(root *ast.NodeProgram) *Generator {
 	return &Generator{
-		root:              root,
-		typeChecker:       typesys.NewTypeChecker(),
-		scope:             NewScope(nil),
-		moduleFunctions:   make(map[string]map[string]Symbol),
-		genericFunctions:  make(map[string]Symbol),
-		generatedModules:  make(map[string]bool),
-		generatingModules: make(map[string]bool),
+		root:               root,
+		typeChecker:        typesys.NewTypeChecker(),
+		scope:              NewScope(nil),
+		moduleFunctions:    make(map[string]map[string]Symbol),
+		moduleEnvironments: make(map[string]moduleEnvironment),
+		genericFunctions:   make(map[string]Symbol),
+		generatedModules:   make(map[string]bool),
+		generatingModules:  make(map[string]bool),
 	}
 }
 
@@ -238,6 +245,10 @@ func (g *Generator) generateModule(program *ast.NodeProgram) error {
 			return g.error(err.Error(), stmt.VarDecl.Pos)
 		}
 		g.typeChecker.Environment().Define(stmt.VarDecl.Name, fnType)
+	}
+	g.moduleEnvironments[modulePath] = moduleEnvironment{
+		globalScope: g.globalScope,
+		typeChecker: g.typeChecker,
 	}
 	for _, stmt := range program.Statements {
 		utils.Debug(fmt.Sprintf("MODULE STMT: file=%s Extern=%v VarDecl=%v FuncDeclInVar=%v Import=%v\n",
