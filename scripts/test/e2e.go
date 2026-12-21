@@ -60,6 +60,10 @@ func loadSpec(filename string) (Spec, error) {
 	return spec, err
 }
 
+func normalizeStdout(stdout string) string {
+	return strings.ReplaceAll(stdout, "\r\n", "\n")
+}
+
 // Matches: file:10:5: error: expected ;
 // Also matches: file:10:5: warning: unused variable
 var diagRe = regexp.MustCompile(`(?m)^.*:(\d+):(\d+): (warning|error): (.*)$`)
@@ -221,8 +225,9 @@ func main() {
 					problems <- Problem{base, fmt.Sprintf("program exited with code %d\nstdout:\n%s\nstderr:\n%s\n", program.ProcessState.ExitCode(), stdout, stderr.String())}
 					return
 				}
-				if string(stdout) != *spec.ExpectedStdout {
-					problems <- Problem{base, fmt.Sprintf("expected stdout %q, got %q\n", *spec.ExpectedStdout, string(stdout))}
+				actualStdout := normalizeStdout(string(stdout))
+				if actualStdout != *spec.ExpectedStdout {
+					problems <- Problem{base, fmt.Sprintf("expected stdout %q, got %q\n", *spec.ExpectedStdout, actualStdout)}
 				}
 			}
 		}(e)

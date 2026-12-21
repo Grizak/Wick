@@ -30,7 +30,7 @@ GO_LDFLAGS += -extldflags=-static
 endif
 
 TEST_FLAGS ?=
-TEST_PKGS  ?= ./src/...
+TEST_PKGS  ?= ./...
 
 GORELEASER_FLAGS ?=
 
