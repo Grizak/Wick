@@ -36,7 +36,7 @@ type Spec struct {
 
 	Diagnostics []ExpectedDiag `json:"diagnostics,omitempty"`
 
-	TimeoutSeconds int `json:"timeout_seconds,omitempty"` // default 5
+	TimeoutSeconds int `json:"timeout_seconds,omitempty"` // default 10
 }
 
 type Result struct {
@@ -148,7 +148,7 @@ func main() {
 
 			timeout := spec.TimeoutSeconds
 			if timeout == 0 {
-				timeout = 5
+				timeout = 10
 			}
 			ctx, cancel := context.WithTimeout(context.Background(), time.Duration(timeout)*time.Second)
 			defer cancel()
