@@ -8,6 +8,7 @@ BIN="${1:-./dist/wick}"
 BIN="$(realpath "$BIN")"
 TMP="$(mktemp -d)"
 READY="$TMP/ready"
+FAILURE="$TMP/holder-failure"
 HOLDER_PID=""
 
 cleanup() {
@@ -27,7 +28,7 @@ EOF
 # Holder: LSP process that opens main.wk (triggering StdlibPath / cache
 # lock acquisition), waits for publishDiagnostics, signals readiness,
 # then sleeps holding the shared lock.
-BIN="$BIN" TMP="$TMP" READY="$READY" python3 - <<'PYEOF' &
+BIN="$BIN" TMP="$TMP" READY="$READY" FAILURE="$FAILURE" python3 - <<'PYEOF' &
 import json, os, subprocess, time
 
 bin_path = os.environ["BIN"]
@@ -66,6 +67,12 @@ send({"jsonrpc": "2.0", "method": "textDocument/didOpen", "params": {
 while True:
     msg = read_msg()
     if msg.get("method") == "textDocument/publishDiagnostics":
+        diagnostics = msg.get("params", {}).get("diagnostics", [])
+        cache_errors = [d.get("message", "") for d in diagnostics
+                        if "cache" in d.get("message", "").lower()]
+        if cache_errors:
+            open(os.environ["FAILURE"], "w").write("\n".join(cache_errors))
+            raise SystemExit("cache initialization diagnostic: " + "; ".join(cache_errors))
         break
 
 open(os.environ["READY"], "w").close()
@@ -76,10 +83,12 @@ HOLDER_PID=$!
 
 # Wait for holder to acquire lock, max 15s.
 for _ in $(seq 1 150); do
+    [ -f "$FAILURE" ] && { echo "FAIL: holder reported a cache error:"; cat "$FAILURE"; exit 1; }
     [ -f "$READY" ] && break
     kill -0 "$HOLDER_PID" 2>/dev/null || { echo "FAIL: holder died"; exit 1; }
     sleep 0.1
 done
+[ -f "$FAILURE" ] && { echo "FAIL: holder reported a cache error:"; cat "$FAILURE"; exit 1; }
 [ -f "$READY" ] || { echo "FAIL: holder never became ready"; exit 1; }
 
 echo "holder LSP running, shared cache lock held"
