@@ -10,3 +10,7 @@ project.zip
 
 *.log
 *.patch
+
+.codex
+.aws
+.agents

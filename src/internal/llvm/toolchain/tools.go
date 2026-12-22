@@ -17,6 +17,7 @@ import (
 
 // maxCacheGenerations bounds the number of versioned tools caches retained.
 const maxCacheGenerations = 5
+const cacheRepairLockWait = 5 * time.Second
 
 //go:embed libc
 var embeddedLibc embed.FS
@@ -199,8 +200,9 @@ func StdlibPath() (string, error) {
 // │       └── lib
 // │           └── libwick_runtime.a
 // └── std
-//	   └── fmt
-//	       └── fmt.wk
+//
+//	└── fmt
+//	    └── fmt.wk
 //
 // 29 directories, 43 files
 func Init() {
@@ -231,29 +233,12 @@ func initCache() (string, error) {
 		return "", err
 	}
 	lockPath := filepath.Join(lockDir, hash+".lock")
-
-	// Serialize cache validation and repair; wait for active shared users to exit.
-	initLock, acquired, err := acquireCacheFileLock(lockPath, true, false)
-	if err != nil {
-		return "", err
-	}
-	if !acquired {
-		return "", fmt.Errorf("failed to acquire cache initialization lock for %s", generationDir)
-	}
-
 	cacheDir := filepath.Join(generationDir, "tools")
-	if err := extractEmbeddedFiles(cacheDir); err != nil {
-		if closeErr := initLock.Close(); closeErr != nil {
-			return "", fmt.Errorf("%w; failed to release cache initialization lock: %v", err, closeErr)
-		}
-		return "", err
-	}
 
-	if err := initLock.Close(); err != nil {
-		return "", fmt.Errorf("failed to release cache initialization lock: %w", err)
-	}
-
-	// Hold a shared lock while this process uses the cache.
+	// Fast path: if the cache is already valid, a shared lock is enough.
+	// Taking the exclusive lock here would block until every other Wick
+	// process using this generation exits (e.g. a running LSP server),
+	// even though no repair is needed.
 	usageLock, acquired, err := acquireCacheFileLock(lockPath, false, false)
 	if err != nil {
 		return "", err
@@ -261,6 +246,113 @@ func initCache() (string, error) {
 	if !acquired {
 		return "", fmt.Errorf("failed to acquire cache use lock for %s", generationDir)
 	}
+
+	matches, err := cacheMatches(cacheDir)
+	if err != nil {
+		if closeErr := usageLock.Close(); closeErr != nil {
+			return "", fmt.Errorf("%w; failed to release cache use lock: %v", err, closeErr)
+		}
+		return "", err
+	}
+
+	if !matches {
+		// Cache needs repair. Release the shared lock first: flock locks
+		// on separate fds conflict even within the same process, so we
+		// cannot upgrade in place while holding it.
+		if err := usageLock.Close(); err != nil {
+			return "", fmt.Errorf("failed to release cache use lock: %w", err)
+		}
+
+		// Serialize repair independently from lifetime usage. A process that
+		// arrives after another process repaired the files can then recheck and
+		// take a shared usage lock even while that process is still running.
+		repairLock, acquired, err := acquireCacheFileLock(filepath.Join(lockDir, hash+".repair.lock"), true, false)
+		if err != nil {
+			return "", err
+		}
+		if !acquired {
+			return "", fmt.Errorf("failed to acquire cache repair lock for %s", generationDir)
+		}
+
+		// Protect the generation while validating it. Eviction takes the
+		// exclusive usage lock and could otherwise remove files mid-walk.
+		usageLock, acquired, err = acquireCacheFileLock(lockPath, false, false)
+		if err != nil {
+			if closeErr := repairLock.Close(); closeErr != nil {
+				return "", fmt.Errorf("%w; failed to release cache repair lock: %v", err, closeErr)
+			}
+			return "", err
+		}
+		if !acquired {
+			if closeErr := repairLock.Close(); closeErr != nil {
+				return "", fmt.Errorf("failed to release cache repair lock: %w", closeErr)
+			}
+			return "", fmt.Errorf("failed to acquire cache use lock for %s", generationDir)
+		}
+		matches, err = cacheMatches(cacheDir)
+		if err != nil {
+			usageCloseErr := usageLock.Close()
+			if closeErr := repairLock.Close(); closeErr != nil {
+				return "", fmt.Errorf("%w; failed to release cache use lock: %v; failed to release cache repair lock: %v", err, usageCloseErr, closeErr)
+			}
+			if usageCloseErr != nil {
+				return "", fmt.Errorf("%w; failed to release cache use lock: %v", err, usageCloseErr)
+			}
+			return "", err
+		}
+		if !matches {
+			// Drop the shared lock before requesting exclusive access for repair.
+			if err := usageLock.Close(); err != nil {
+				if closeErr := repairLock.Close(); closeErr != nil {
+					return "", fmt.Errorf("failed to release cache use lock: %v; failed to release cache repair lock: %w", err, closeErr)
+				}
+				return "", fmt.Errorf("failed to release cache use lock: %w", err)
+			}
+			usageLock = nil
+			initLock, acquired, err := acquireCacheUsageExclusiveWithTimeout(lockPath)
+			if err != nil {
+				if closeErr := repairLock.Close(); closeErr != nil {
+					return "", fmt.Errorf("%w; failed to release cache repair lock: %v", err, closeErr)
+				}
+				return "", err
+			}
+			if !acquired {
+				if closeErr := repairLock.Close(); closeErr != nil {
+					return "", fmt.Errorf("failed to release cache repair lock: %w", closeErr)
+				}
+				return "", fmt.Errorf("timed out after %s waiting for active users of mismatched cache %s; cache repair was not performed", cacheRepairLockWait, generationDir)
+			}
+			if err := extractEmbeddedFiles(cacheDir); err != nil {
+				closeErr := initLock.Close()
+				repairCloseErr := repairLock.Close()
+				if closeErr != nil || repairCloseErr != nil {
+					return "", fmt.Errorf("%w; failed to release cache locks: usage=%v repair=%v", err, closeErr, repairCloseErr)
+				}
+				return "", err
+			}
+			if err := initLock.Close(); err != nil {
+				if closeErr := repairLock.Close(); closeErr != nil {
+					return "", fmt.Errorf("failed to release cache initialization lock: %v; failed to release repair lock: %w", err, closeErr)
+				}
+				return "", fmt.Errorf("failed to release cache initialization lock: %w", err)
+			}
+		}
+		if err := repairLock.Close(); err != nil {
+			return "", fmt.Errorf("failed to release cache repair lock: %w", err)
+		}
+
+		if usageLock == nil {
+			// Hold a shared lock while this process uses the repaired cache.
+			usageLock, acquired, err = acquireCacheFileLock(lockPath, false, false)
+			if err != nil {
+				return "", err
+			}
+			if !acquired {
+				return "", fmt.Errorf("failed to acquire cache use lock for %s", generationDir)
+			}
+		}
+	}
+
 	cacheUsageLock = usageLock
 	releaseCacheLock := func(cause error) (string, error) {
 		if err := usageLock.Close(); err != nil {
@@ -279,6 +371,20 @@ func initCache() (string, error) {
 		return releaseCacheLock(err)
 	}
 	return cacheDir, nil
+}
+
+func acquireCacheUsageExclusiveWithTimeout(lockPath string) (*cacheFileLock, bool, error) {
+	deadline := time.Now().Add(cacheRepairLockWait)
+	for {
+		lock, acquired, err := acquireCacheFileLock(lockPath, true, true)
+		if err != nil || acquired {
+			return lock, acquired, err
+		}
+		if time.Now().After(deadline) {
+			return nil, false, nil
+		}
+		time.Sleep(25 * time.Millisecond)
+	}
 }
 
 func binaryHash() (string, error) {
