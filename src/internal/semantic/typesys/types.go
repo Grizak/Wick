@@ -48,12 +48,32 @@ type TypeChecker struct {
 	loopDepth int // incremented when entering a loop, decremented when leaving
 	modules   map[string]map[string]types.Type
 	Diags     []types.Diagnostic
+	sumTypes  map[string]*SumType
+}
+
+type SumVariant struct {
+	Name       string
+	Payload    types.Type
+	HasPayload bool
+}
+type SumType struct {
+	TypeName string
+	Variants []SumVariant
+}
+
+func (t *SumType) Name() string     { return t.TypeName }
+func (t *SumType) LLVMType() string { return "{i32, i64}" }
+func (t *SumType) SizeBytes() int   { return 16 }
+func (t *SumType) Equals(other types.Type) bool {
+	o, ok := other.(*SumType)
+	return ok && t.TypeName == o.TypeName
 }
 
 func NewTypeChecker() *TypeChecker {
 	return &TypeChecker{
-		env:     NewTypeEnvironment(),
-		modules: make(map[string]map[string]types.Type),
+		env:      NewTypeEnvironment(),
+		modules:  make(map[string]map[string]types.Type),
+		sumTypes: make(map[string]*SumType),
 	}
 }
 
@@ -62,6 +82,7 @@ func (tc *TypeChecker) Environment() *TypeEnvironment {
 }
 
 func (tc *TypeChecker) CheckProgram(program *ast.NodeProgram) {
+	tc.RegisterSumTypes(program)
 	for _, stmt := range program.Statements {
 		if stmt.Extern != nil {
 			tc.CheckExtern(stmt.Extern)
@@ -86,7 +107,37 @@ func (tc *TypeChecker) CheckProgram(program *ast.NodeProgram) {
 	}
 }
 
+func (tc *TypeChecker) RegisterSumTypes(program *ast.NodeProgram) {
+	for _, stmt := range program.Statements {
+		if stmt.SumType != nil {
+			if _, ok := tc.sumTypes[stmt.SumType.Name]; !ok {
+				tc.defineSumType(stmt.SumType)
+			}
+		}
+	}
+}
+
+func (tc *TypeChecker) SumVariant(typeName, variantName string) (*SumType, int, SumVariant, bool) {
+	t, ok := tc.sumTypes[typeName]
+	if !ok {
+		return nil, 0, SumVariant{}, false
+	}
+	for i, variant := range t.Variants {
+		if variant.Name == variantName {
+			return t, i, variant, true
+		}
+	}
+	return t, 0, SumVariant{}, false
+}
+
 func (tc *TypeChecker) CheckStatement(stmt *ast.NodeStatement) {
+	if stmt.SumType != nil {
+		return
+	}
+	if stmt.Match != nil {
+		tc.CheckMatch(stmt.Match)
+		return
+	}
 	if stmt.Exit != nil {
 		tc.CheckExit(stmt.Exit)
 		return
@@ -129,7 +180,79 @@ func (tc *TypeChecker) CheckStatement(stmt *ast.NodeStatement) {
 	if stmt.FuncCall != nil {
 		return
 	}
+	if stmt.Return != nil {
+		if stmt.Return.Expr != nil {
+			tc.CheckExpression(*stmt.Return.Expr)
+		}
+		return
+	}
 	tc.error("unknown statement type", nil)
+}
+
+func (tc *TypeChecker) defineSumType(node *ast.NodeSumType) {
+	if _, exists := tc.sumTypes[node.Name]; exists {
+		tc.error("duplicate type: "+node.Name, &node.Pos)
+		return
+	}
+	t := &SumType{TypeName: node.Name}
+	seen := map[string]bool{}
+	for _, v := range node.Variants {
+		if seen[v.Name] {
+			tc.error("duplicate variant: "+v.Name, &node.Pos)
+			continue
+		}
+		seen[v.Name] = true
+		variant := SumVariant{Name: v.Name, HasPayload: v.Payload != nil}
+		if v.Payload != nil {
+			variant.Payload = tc.ParseTypeString(*v.Payload)
+			if variant.Payload == nil {
+				continue
+			}
+		}
+		t.Variants = append(t.Variants, variant)
+	}
+	tc.sumTypes[node.Name] = t
+}
+
+func (tc *TypeChecker) CheckMatch(node *ast.NodeMatch) {
+	t, ok := tc.CheckExpression(node.Expr).(*SumType)
+	if !ok {
+		tc.error("match requires a sum type", &node.Pos)
+		return
+	}
+	seen := map[string]bool{}
+	for _, arm := range node.Arms {
+		var variant *SumVariant
+		for i := range t.Variants {
+			if t.Variants[i].Name == arm.Variant {
+				variant = &t.Variants[i]
+				break
+			}
+		}
+		if variant == nil {
+			tc.error("unknown variant: "+arm.Variant, &arm.Pos)
+			continue
+		}
+		if seen[arm.Variant] {
+			tc.error("duplicate match arm: "+arm.Variant, &arm.Pos)
+			continue
+		}
+		seen[arm.Variant] = true
+		if variant.HasPayload != (arm.Binding != nil) {
+			tc.error("match binding does not match variant payload", &arm.Pos)
+		}
+		tc.EnterScope()
+		if arm.Binding != nil && variant.Payload != nil {
+			tc.env.Define(*arm.Binding, variant.Payload)
+		}
+		for _, stmt := range arm.Body.Statements {
+			tc.CheckStatement(&stmt)
+		}
+		tc.ExitScope()
+	}
+	if len(seen) != len(t.Variants) {
+		tc.error("non-exhaustive match for "+t.Name(), &node.Pos)
+	}
 }
 
 func (tc *TypeChecker) CheckBlock(block *ast.NodeBlock) {
@@ -484,6 +607,9 @@ func TryCoerce(from, to types.Type) bool {
 // ParseTypeString converts a type annotation string into a Type object
 // Supports: i32, i64, f64, bool, string, int, float, *Type, [N]Type
 func (tc *TypeChecker) ParseTypeString(typeStr string) types.Type {
+	if sum, ok := tc.sumTypes[typeStr]; ok {
+		return sum
+	}
 	if strings.HasPrefix(strings.TrimSpace(typeStr), "fn(") {
 		return tc.parseFunctionTypeString(typeStr, nil)
 	}
@@ -549,6 +675,30 @@ func (tc *TypeChecker) ParseTypeString(typeStr string) types.Type {
 
 // CheckFunctionCall validates a function call and returns the return type
 func (tc *TypeChecker) CheckFunctionCall(call *ast.NodeFuncCall) types.Type {
+	if sum, ok := tc.sumTypes[call.Module]; ok {
+		for _, variant := range sum.Variants {
+			if variant.Name != call.Name {
+				continue
+			}
+			if variant.HasPayload {
+				if len(call.Args) != 1 {
+					tc.error(fmt.Sprintf("variant %s expects one payload", call.Name), &call.Pos)
+					return nil
+				}
+				arg := tc.CheckExpression(call.Args[0])
+				if arg == nil || (!arg.Equals(variant.Payload) && !TryCoerce(arg, variant.Payload)) {
+					tc.error("variant payload type mismatch", &call.Pos)
+					return nil
+				}
+			} else if len(call.Args) != 0 {
+				tc.error(fmt.Sprintf("variant %s expects no payload", call.Name), &call.Pos)
+				return nil
+			}
+			return sum
+		}
+		tc.error(fmt.Sprintf("unknown variant: %s.%s", call.Module, call.Name), &call.Pos)
+		return nil
+	}
 	// Look up the function type
 	var fnType types.Type
 	var exists bool

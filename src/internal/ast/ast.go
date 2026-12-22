@@ -22,6 +22,29 @@ type NodeStatement struct {
 	Return    *NodeReturn
 	Import    *NodeImport
 	Extern    *NodeExtern
+	SumType   *NodeSumType
+	Match     *NodeMatch
+}
+
+type NodeSumType struct {
+	Name     string
+	Variants []NodeVariant
+	Pos      types.Position
+}
+type NodeVariant struct {
+	Name    string
+	Payload *string
+}
+type NodeMatch struct {
+	Expr NodeExpression
+	Arms []NodeMatchArm
+	Pos  types.Position
+}
+type NodeMatchArm struct {
+	Variant string
+	Binding *string
+	Body    NodeBlock
+	Pos     types.Position
 }
 
 type NodeExit struct {

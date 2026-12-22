@@ -1,0 +1,10 @@
+type MaybeNumber = Value(i64) | Empty
+
+fn main(): i32 {
+	let number = MaybeNumber.Value(0)
+	match number {
+		Value(value) { exit(value) }
+		Empty { exit(1) }
+	}
+	return 0
+}

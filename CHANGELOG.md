@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- Add payload-carrying sum types, variant construction, exhaustive matches, and LLVM lowering
+
 ## [v5.2.1] - 2026-12-22
 
 - Fix deadlock issue with toolchain extraction lock

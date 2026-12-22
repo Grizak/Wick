@@ -3,9 +3,33 @@ package typesys_test
 import (
 	"testing"
 
+	"github.com/Grizak/Wick/src/internal/ast"
 	"github.com/Grizak/Wick/src/internal/semantic/typesys"
 	"github.com/Grizak/Wick/src/internal/types"
 )
+
+func TestSumTypeConstructorsAndExhaustiveMatch(t *testing.T) {
+	checker := typesys.NewTypeChecker()
+	resultType := "Result"
+	payloadType := "i64"
+	messageType := "string"
+	valueName := "value"
+	program := &ast.NodeProgram{Statements: []ast.NodeStatement{
+		{SumType: &ast.NodeSumType{Name: "Result", Variants: []ast.NodeVariant{{Name: "Ok", Payload: &payloadType}, {Name: "Err", Payload: &messageType}}}},
+		{VarDecl: &ast.NodeVarDecl{Name: "result", Type: &resultType, Expr: ast.NodeExpression{FuncCall: &ast.NodeFuncCall{Module: "Result", Name: "Ok", Args: []ast.NodeExpression{{IntLit: intPtr(42)}}}}}},
+		{Match: &ast.NodeMatch{Expr: ast.NodeExpression{Ident: strPtr("result")}, Arms: []ast.NodeMatchArm{
+			{Variant: "Ok", Binding: &valueName, Body: ast.NodeBlock{Statements: []ast.NodeStatement{{Exit: &ast.NodeExit{Expr: ast.NodeExpression{Ident: &valueName}}}}}},
+			{Variant: "Err", Binding: strPtr("message")},
+		}}},
+	}}
+	checker.CheckProgram(program)
+	if len(checker.Diags) != 0 {
+		t.Fatalf("valid sum type program produced diagnostics: %v", checker.Diags)
+	}
+}
+
+func intPtr(v int) *int       { return &v }
+func strPtr(v string) *string { return &v }
 
 func TestParseTypeString(t *testing.T) {
 	checker := typesys.NewTypeChecker()

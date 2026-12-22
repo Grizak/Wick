@@ -40,6 +40,10 @@ func (g *Generator) generateStatement(stmt *ast.NodeStatement) error {
 		return g.generateReturn(stmt.Return)
 	case stmt.Import != nil:
 		return g.generateImport(stmt.Import)
+	case stmt.Match != nil:
+		return g.generateMatch(stmt.Match)
+	case stmt.SumType != nil:
+		return nil
 	case stmt.Extern != nil:
 		return g.generateExtern(stmt.Extern)
 	case stmt.FuncCall != nil:

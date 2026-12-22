@@ -45,6 +45,57 @@ func (p *Parser) parseStatements(terminator types.TokenType) []ast.NodeStatement
 		}
 
 		switch token.Type {
+		case types.TokenTypeDecl:
+			p.consume()
+			name := p.expect(types.TokenIdent)
+			p.expect(types.TokenEquals)
+			node := &ast.NodeSumType{Name: "", Pos: token.Pos}
+			if name.Value != nil {
+				node.Name = *name.Value
+				p.typeNames[node.Name] = true
+			}
+			for {
+				variant := p.expect(types.TokenIdent)
+				v := ast.NodeVariant{}
+				if variant.Value != nil {
+					v.Name = *variant.Value
+				}
+				if p.tryConsume(types.TokenOpenParen) {
+					typ := p.parseType()
+					v.Payload = &typ
+					p.expect(types.TokenCloseParen)
+				}
+				node.Variants = append(node.Variants, v)
+				if !p.tryConsume(types.TokenPipe) {
+					break
+				}
+			}
+			stmts = append(stmts, ast.NodeStatement{SumType: node})
+		case types.TokenMatch:
+			p.consume()
+			expr := p.parseComparison()
+			p.expect(types.TokenOpenBrace)
+			node := &ast.NodeMatch{Expr: expr, Pos: token.Pos}
+			for p.peek(0).Type != types.TokenCloseBrace && p.peek(0).Type != types.TokenEOF {
+				if p.peek(0).Type == types.TokenNewline || p.peek(0).Type == types.TokenSemicolon {
+					p.consume()
+					continue
+				}
+				arm := p.expect(types.TokenIdent)
+				a := ast.NodeMatchArm{Pos: arm.Pos}
+				if arm.Value != nil {
+					a.Variant = *arm.Value
+				}
+				if p.tryConsume(types.TokenOpenParen) {
+					binding := p.expect(types.TokenIdent)
+					a.Binding = binding.Value
+					p.expect(types.TokenCloseParen)
+				}
+				a.Body = *p.parseBlock()
+				node.Arms = append(node.Arms, a)
+			}
+			p.expect(types.TokenCloseBrace)
+			stmts = append(stmts, ast.NodeStatement{Match: node})
 		case types.TokenExit:
 			p.consume()
 			exit := p.parseExit()

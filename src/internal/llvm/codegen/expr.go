@@ -109,6 +109,9 @@ func (g *Generator) generateExpression(expr ast.NodeExpression) (llvm.Value, err
 		}
 		return g.builder.CreateLoad(g.llvmStorageType(sym.symbolType), sym.llvmValue, g.newValueName("load")), nil
 	case expr.FuncCall != nil:
+		if sum, tag, variant, ok := g.typeChecker.SumVariant(expr.FuncCall.Module, expr.FuncCall.Name); ok {
+			return g.generateSumConstructor(expr.FuncCall, sum, tag, variant)
+		}
 		return g.generateFuncCall(expr.FuncCall)
 	case expr.FuncDecl != nil:
 		fnType, err := g.funcDeclType(expr.FuncDecl)
