@@ -43,11 +43,9 @@ jobs:
         if: github.ref_type == 'tag'
         run: npx @vscode/vsce publish --no-yarn --oidc
 
-      - name: Publish to Open VSX (PAT TEMPORARY)
+      - name: Publish to Open VSX
         if: github.ref_type == 'tag'
-        run: npx ovsx publish *.vsix
-        env:
-          OVSX_PAT: ${{ secrets.OVSX_PAT }}
+        run: npx ovsx publish *.vsix --trusted-publishing
 
       - name: Upload VSIX to GitHub Release
         uses: softprops/action-gh-release@v2
