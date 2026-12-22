@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+## [v5.2.1] - 2026-12-22
+
+- Fix deadlock issue with toolchain extraction lock
+
 ## [v5.2.0] - 2026-12-21
 
 - Added generic types on functions

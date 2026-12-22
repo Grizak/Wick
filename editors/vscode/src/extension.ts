@@ -58,7 +58,7 @@ export function activate(context: vscode.ExtensionContext) {
   const clientOptions: LanguageClientOptions = {
     documentSelector: [{ scheme: "file", language: "wick" }],
     synchronize: {
-      fileEvents: vscode.workspace.createFileSystemWatcher("**/.wk"),
+      fileEvents: vscode.workspace.createFileSystemWatcher("**/*.wk"),
     },
   };
 
