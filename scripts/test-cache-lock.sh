@@ -86,7 +86,14 @@ echo "holder LSP running, shared cache lock held"
 echo "running second Wick process: $BIN main.wk"
 
 cd "$TMP"
-timeout 15 "$BIN" main.wk
+set +e
+python3 - "$BIN" <<'PYEOF'
+import subprocess, sys
+try:
+    subprocess.run([sys.argv[1], "main.wk"], check=True, timeout=10)
+except subprocess.TimeoutExpired:
+    sys.exit(124)
+PYEOF
 status=$?
 
 if [ "$status" -eq 124 ]; then

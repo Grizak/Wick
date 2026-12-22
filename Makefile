@@ -77,7 +77,7 @@ test-cache: dev
 ifeq ($(GOOS_HOST),windows)
 	@echo "skipping cache lock test on Windows"
 else
-	./scripts/test-cache-lock.sh $(DEV_OUT)
+	./scripts/test-cache-lock.sh "$(DEV_OUT)"
 endif
 
 test: test-go test-e2e test-node test-cache
