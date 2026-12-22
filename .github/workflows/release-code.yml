@@ -45,7 +45,7 @@ jobs:
 
       - name: Publish to Open VSX
         if: github.ref_type == 'tag'
-        run: npx ovsx publish *.vsix --trusted-publishing
+        run: npx ovsx publish --trusted-publishing -- *.vsix
 
       - name: Upload VSIX to GitHub Release
         uses: softprops/action-gh-release@v2

@@ -60,6 +60,7 @@ func (p *Parser) parseStatements(terminator types.TokenType) []ast.NodeStatement
 		case types.TokenIdent:
 			ident := p.parseIdent(token)
 			if ident == nil {
+				p.consume()
 				continue
 			}
 			stmts = append(stmts, *ident)

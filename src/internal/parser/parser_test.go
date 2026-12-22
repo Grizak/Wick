@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Grizak/Wick/src/internal/ast"
 	"github.com/Grizak/Wick/src/internal/lexer"
@@ -135,6 +136,37 @@ func TestParseRequiresSeparatorsBetweenStatements(t *testing.T) {
 			t.Fatalf("expected separator error, got %v", err)
 		}
 	})
+}
+
+func TestParseBareIdentifierTerminatesWithError(t *testing.T) {
+	cases := map[string]string{
+		"in function body": "fn main(): i32 {\n foo\n return 0\n}\n",
+		"top level":        "foo bar\n",
+		"single":           "foo\n",
+	}
+	for name, source := range cases {
+		t.Run(name, func(t *testing.T) {
+			done := make(chan error, 1)
+			go func() {
+				input := make(chan types.LexerResult, len([]rune(source))+1)
+				lexer.NewLexer(source, "bare.wk").Tokenize(input)
+				_, diags := parser.NewParser().Parse(input, ".")
+				var err error
+				for _, diag := range diags {
+					err = errors.Join(err, diag.Err)
+				}
+				done <- err
+			}()
+			select {
+			case err := <-done:
+				if err == nil || !strings.Contains(err.Error(), "expected `=`, `(`, or type arguments after identifier") {
+					t.Fatalf("expected bare identifier error, got %v", err)
+				}
+			case <-time.After(5 * time.Second):
+				t.Fatal("parser did not terminate on bare identifier")
+			}
+		})
+	}
 }
 
 func parse(t *testing.T, filename, source string) ast.NodeProgram {
