@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+## [v5.2.2] - 2026-12-22
+
+- Fix issue with parser ending up in an infinite loop
+
 ## [v5.2.1] - 2026-12-22
 
 - Fix deadlock issue with toolchain extraction lock
