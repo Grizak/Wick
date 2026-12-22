@@ -1,5 +1,5 @@
 .PHONY: dev test test-go test-e2e build-runtime assets setup clean \
-        release snapshot package check
+        release snapshot package check test-node test-cache
 
 ROOT := $(CURDIR)
 export ROOT
@@ -73,7 +73,15 @@ test-node:
 	pnpm install --prefix editors/vscode
 	pnpm --prefix editors/vscode run test
 
-test: test-go test-e2e test-node
+test-cache: dev
+test-cache: dev
+ifeq ($(GOOS_HOST),windows)
+	@echo "skipping cache lock test on Windows"
+else
+	./scripts/test-cache-lock.sh $(DEV_OUT)
+endif
+
+test: test-go test-e2e test-node test-cache
 
 assets:
 	@mkdir -p $(dir $(DEV_OUT))
