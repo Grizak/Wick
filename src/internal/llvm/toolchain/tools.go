@@ -274,14 +274,41 @@ func initCache() (string, error) {
 			return "", fmt.Errorf("failed to acquire cache repair lock for %s", generationDir)
 		}
 
-		matches, err = cacheMatches(cacheDir)
+		// Protect the generation while validating it. Eviction takes the
+		// exclusive usage lock and could otherwise remove files mid-walk.
+		usageLock, acquired, err = acquireCacheFileLock(lockPath, false, false)
 		if err != nil {
 			if closeErr := repairLock.Close(); closeErr != nil {
 				return "", fmt.Errorf("%w; failed to release cache repair lock: %v", err, closeErr)
 			}
 			return "", err
 		}
+		if !acquired {
+			if closeErr := repairLock.Close(); closeErr != nil {
+				return "", fmt.Errorf("failed to release cache repair lock: %w", closeErr)
+			}
+			return "", fmt.Errorf("failed to acquire cache use lock for %s", generationDir)
+		}
+		matches, err = cacheMatches(cacheDir)
+		if err != nil {
+			usageCloseErr := usageLock.Close()
+			if closeErr := repairLock.Close(); closeErr != nil {
+				return "", fmt.Errorf("%w; failed to release cache use lock: %v; failed to release cache repair lock: %v", err, usageCloseErr, closeErr)
+			}
+			if usageCloseErr != nil {
+				return "", fmt.Errorf("%w; failed to release cache use lock: %v", err, usageCloseErr)
+			}
+			return "", err
+		}
 		if !matches {
+			// Drop the shared lock before requesting exclusive access for repair.
+			if err := usageLock.Close(); err != nil {
+				if closeErr := repairLock.Close(); closeErr != nil {
+					return "", fmt.Errorf("failed to release cache use lock: %v; failed to release cache repair lock: %w", err, closeErr)
+				}
+				return "", fmt.Errorf("failed to release cache use lock: %w", err)
+			}
+			usageLock = nil
 			initLock, acquired, err := acquireCacheUsageExclusiveWithTimeout(lockPath)
 			if err != nil {
 				if closeErr := repairLock.Close(); closeErr != nil {
@@ -314,13 +341,15 @@ func initCache() (string, error) {
 			return "", fmt.Errorf("failed to release cache repair lock: %w", err)
 		}
 
-		// Hold a shared lock while this process uses the cache.
-		usageLock, acquired, err = acquireCacheFileLock(lockPath, false, false)
-		if err != nil {
-			return "", err
-		}
-		if !acquired {
-			return "", fmt.Errorf("failed to acquire cache use lock for %s", generationDir)
+		if usageLock == nil {
+			// Hold a shared lock while this process uses the repaired cache.
+			usageLock, acquired, err = acquireCacheFileLock(lockPath, false, false)
+			if err != nil {
+				return "", err
+			}
+			if !acquired {
+				return "", fmt.Errorf("failed to acquire cache use lock for %s", generationDir)
+			}
 		}
 	}
 

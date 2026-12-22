@@ -100,6 +100,7 @@ build-runtime: $(RUNTIME_BUILD_FILE)
 	cmake --install $(RUNTIME_BUILD)
 
 setup:
+	@command -v git-lfs >/dev/null 2>&1 || { echo >&2 "Git LFS is required but not installed. Aborting."; exit 1; }
 	git config core.hooksPath .githooks
 	git lfs pull
 	git submodule update --remote "$(ROOT)/third_party/libclang"
