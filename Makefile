@@ -74,7 +74,6 @@ test-node:
 	pnpm --prefix editors/vscode run test
 
 test-cache: dev
-test-cache: dev
 ifeq ($(GOOS_HOST),windows)
 	@echo "skipping cache lock test on Windows"
 else
