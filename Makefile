@@ -58,16 +58,18 @@ $(CGO_ENV): scripts/cgo-flags.sh
 -include $(CGO_ENV)
 export CGO_ENABLED CGO_CFLAGS CGO_CXXFLAGS CGO_LDFLAGS
 
+$(E2E_BIN): ./scripts/test/e2e.go
+	@mkdir -p $(E2E_DIR)
+	go build -o $(E2E_BIN) ./scripts/test/e2e.go
+
 test-go: build-runtime assets $(CGO_ENV)
 	$(GO_BUILD_ENV) \
 	go test -tags "$(GO_TAGS)" $(TEST_FLAGS) $(TEST_PKGS)
 
-test-e2e: dev
-	@mkdir -p $(E2E_DIR)
-	go build -o $(E2E_BIN) ./scripts/test/e2e.go
+test-e2e: dev $(E2E_BIN)
 	$(E2E_BIN) --binary $(E2E_BINARY) --testDir tests/
 
-test-node:
+test-node: ./editors/vscode/package.json
 	@command -v node >/dev/null 2>&1 || { echo >&2 "Node.js is required but not installed. Aborting."; exit 1; }
 	@command -v pnpm >/dev/null 2>&1 || { echo >&2 "pnpm is required but not installed. Aborting."; exit 1; }
 	pnpm install --prefix editors/vscode
