@@ -2,7 +2,11 @@
 
 ## [Unreleased]
 
+## [v5.3.0] - 2026-12-23
+
 - Add payload-carrying sum types, variant construction, exhaustive matches, and LLVM lowering
+- Fix compiler segfault on undeclared variables inside function bodies
+- Semantic analyzer now type-checks function bodies
 
 ## [v5.2.2] - 2026-12-22
 
