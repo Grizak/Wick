@@ -27,6 +27,10 @@ The site uses React Router's `HashRouter`. The home page shows the three newest
 changelog entries; `/changelogs` displays the complete searchable release
 history.
 
+The Hugo blog lives in `../blog` and is published under `/blog/` in the same
+site output. Its templates share the Wick site's dark background, lime accent,
+brand, and navigation. Install Hugo to build the complete site.
+
 ## Development
 
 ```sh
@@ -34,5 +38,4 @@ pnpm install
 pnpm dev
 ```
 
-Run `pnpm build` to type-check and create a production build, and `pnpm lint` to
-run Oxlint.
+Run `pnpm build` to type-check and build the Vite site. Run `pnpm lint` to run Oxlint.

@@ -1,0 +1,19 @@
+{{ define "main" }}
+<section class="blog-intro">
+  <p class="section-kicker">THE WICK BLOG</p>
+  <h1>{{ .Title }}<span class="lime-period">.</span></h1>
+  {{ with .Description }}<p class="intro-copy">{{ . }}</p>{{ end }}
+  {{ .Content }}
+</section>
+<section class="post-list" aria-label="Blog posts">
+  {{ range .Site.RegularPages.ByDate.Reverse }}
+  <article class="post-card">
+    <div class="post-meta"><time datetime="{{ .Date.Format " 2006-01-02" }}">{{ .Date.Format "January 2, 2006"
+        }}</time>{{ with .ReadingTime }}<span>{{ . }} min read</span>{{ end }}</div>
+    <h2><a href="{{ .RelPermalink }}">{{ .Title }}</a></h2>
+    {{ with .Description }}<p>{{ . }}</p>{{ else }}<p>{{ .Summary | plainify | truncate 180 }}</p>{{ end }}
+    <a class="read-link" href="{{ .RelPermalink }}">Read article <span aria-hidden="true">→</span></a>
+  </article>
+  {{ else }}<p class="empty-state">No posts yet. Check back soon.</p>{{ end }}
+</section>
+{{ end }}

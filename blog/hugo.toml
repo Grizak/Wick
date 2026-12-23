@@ -1,0 +1,15 @@
+baseURL = "https://wick.isaksweb.xyz/blog/"
+languageCode = "en-us"
+title = "Wick Blog"
+enableRobotsTXT = false
+disableKinds = ["taxonomy", "term"]
+
+[params]
+  description = "Notes from the people building Wick, the open programming language."
+
+[markup.highlight]
+  noClasses = false
+  style = "monokai"
+
+[markup.goldmark.renderer]
+  unsafe = false
