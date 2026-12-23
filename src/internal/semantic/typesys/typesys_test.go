@@ -134,3 +134,20 @@ func TestTypeEnvironmentScopesAndCoercion(t *testing.T) {
 
 	var _ types.Type = &typesys.ArrayType{ElementType: &typesys.Int32Type{}, Length: 2}
 }
+
+func TestCheckVarDeclUnknownTypeReportsDiagnostic(t *testing.T) {
+	checker := typesys.NewTypeChecker()
+	unknown := "MissingType"
+	program := &ast.NodeProgram{Statements: []ast.NodeStatement{{
+		VarDecl: &ast.NodeVarDecl{
+			Name: "value",
+			Type: &unknown,
+			Expr: ast.NodeExpression{IntLit: intPtr(1)},
+		},
+	}}}
+
+	checker.CheckProgram(program)
+	if len(checker.Diags) == 0 || checker.Diags[0].Err == nil {
+		t.Fatal("unknown declared type produced no diagnostic")
+	}
+}

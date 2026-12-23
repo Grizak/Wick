@@ -114,6 +114,16 @@ func cloneStatement(stmt ast.NodeStatement, bindings map[string]types.Type) ast.
 		node := *stmt.Continue
 		cloned.Continue = &node
 	}
+	if stmt.Match != nil {
+		node := *stmt.Match
+		node.Expr = cloneExpression(stmt.Match.Expr, bindings)
+		node.Arms = make([]ast.NodeMatchArm, len(stmt.Match.Arms))
+		for i, arm := range stmt.Match.Arms {
+			node.Arms[i] = arm
+			node.Arms[i].Body = cloneBlock(arm.Body, bindings)
+		}
+		cloned.Match = &node
+	}
 	if stmt.Return != nil {
 		node := *stmt.Return
 		if stmt.Return.Expr != nil {

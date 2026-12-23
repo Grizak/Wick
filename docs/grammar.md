@@ -5,7 +5,7 @@ $$
   \begin{cases}
     \text{import} \ \text{string\_lit} \\
     \text{type} \ \text{ident} = [\text{Variant}] (| [\text{Variant}])^* \\
-    \text{match} \ [\text{Expr}] \ \{ [\text{MatchArm}]^* \} \\
+    \text{match} \ [\text{Expr}] \ \{ \text{Sep}^* ([\text{MatchArm}] (\text{Sep}^* [\text{MatchArm}])^*)? \text{Sep}^* \} \\
     \text{fn} \ \text{ident} \ ([\text{ParamList}]?) \ [:\text{Type}]? \ [\text{Block}] \\
     [\text{Expr}] \\
     [\text{Cmp}] \\

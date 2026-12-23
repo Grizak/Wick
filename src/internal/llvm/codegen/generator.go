@@ -157,13 +157,15 @@ func (g *Generator) defineProgramModules(program *ast.NodeProgram) error {
 			continue
 		}
 		functions := make(map[string]types.Type)
+		declaringChecker := typesys.NewTypeChecker()
+		declaringChecker.RegisterSumTypes(stmt.Import.Program)
 		for _, moduleStmt := range stmt.Import.Program.Statements {
 			decl := moduleStmt.VarDecl
 			if decl == nil || decl.Expr.FuncDecl == nil {
 				continue
 			}
 			expr := decl.Expr
-			fnType := g.typeChecker.InferType(&expr)
+			fnType := declaringChecker.InferType(&expr)
 			functions[decl.Name] = fnType
 		}
 		g.typeChecker.DefineModule(stmt.Import.Namespace, functions)

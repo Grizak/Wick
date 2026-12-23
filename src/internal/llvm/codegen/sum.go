@@ -41,6 +41,9 @@ func (g *Generator) encodeSumPayload(value llvm.Value, source types.Type, pos ty
 		return g.builder.CreateBitCast(value, to, g.newValueName("sum_payload_float")), nil
 	default:
 		from := g.llvmType(source)
+		if from.TypeKind() != llvm.IntegerTypeKind {
+			return llvm.Value{}, g.error("aggregate sum payloads are not supported", pos)
+		}
 		if from.IntTypeWidth() < 64 {
 			if _, ok := source.(*typesys.BoolType); ok {
 				return g.builder.CreateZExt(value, to, g.newValueName("sum_payload_int")), nil
@@ -62,6 +65,9 @@ func (g *Generator) decodeSumPayload(value llvm.Value, target types.Type, pos ty
 	case *typesys.FloatType:
 		return g.builder.CreateBitCast(value, to, g.newValueName("sum_payload_float")), nil
 	default:
+		if to.TypeKind() != llvm.IntegerTypeKind {
+			return llvm.Value{}, g.error("aggregate sum payloads are not supported", pos)
+		}
 		width := to.IntTypeWidth()
 		if width < 64 {
 			return g.builder.CreateTrunc(value, to, g.newValueName("sum_payload_int")), nil

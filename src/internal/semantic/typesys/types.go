@@ -44,12 +44,13 @@ func (env *TypeEnvironment) Child() *TypeEnvironment {
 
 // TypeChecker validates type correctness
 type TypeChecker struct {
-	env            *TypeEnvironment
-	loopDepth      int // incremented when entering a loop, decremented when leaving
-	modules        map[string]map[string]types.Type
-	Diags          []types.Diagnostic
-	sumTypes       map[string]*SumType
-	checkingBodies bool
+	env                *TypeEnvironment
+	loopDepth          int // incremented when entering a loop, decremented when leaving
+	modules            map[string]map[string]types.Type
+	Diags              []types.Diagnostic
+	sumTypes           map[string]*SumType
+	checkingBodies     bool
+	registeredPrograms map[*ast.NodeProgram]bool
 }
 
 type SumVariant struct {
@@ -72,9 +73,10 @@ func (t *SumType) Equals(other types.Type) bool {
 
 func NewTypeChecker() *TypeChecker {
 	return &TypeChecker{
-		env:      NewTypeEnvironment(),
-		modules:  make(map[string]map[string]types.Type),
-		sumTypes: make(map[string]*SumType),
+		env:                NewTypeEnvironment(),
+		modules:            make(map[string]map[string]types.Type),
+		sumTypes:           make(map[string]*SumType),
+		registeredPrograms: make(map[*ast.NodeProgram]bool),
 	}
 }
 
@@ -110,11 +112,13 @@ func (tc *TypeChecker) CheckProgram(program *ast.NodeProgram) {
 }
 
 func (tc *TypeChecker) RegisterSumTypes(program *ast.NodeProgram) {
+	if tc.registeredPrograms[program] {
+		return
+	}
+	tc.registeredPrograms[program] = true
 	for _, stmt := range program.Statements {
 		if stmt.SumType != nil {
-			if _, ok := tc.sumTypes[stmt.SumType.Name]; !ok {
-				tc.defineSumType(stmt.SumType)
-			}
+			tc.defineSumType(stmt.SumType)
 		}
 	}
 }
@@ -247,9 +251,11 @@ func (tc *TypeChecker) CheckMatch(node *ast.NodeMatch) {
 		if arm.Binding != nil && variant.Payload != nil {
 			tc.env.Define(*arm.Binding, variant.Payload)
 		}
+		loopDepth := tc.loopDepth
 		for _, stmt := range arm.Body.Statements {
 			tc.CheckStatement(&stmt)
 		}
+		tc.loopDepth = loopDepth
 		tc.ExitScope()
 	}
 	if len(seen) != len(t.Variants) {
@@ -277,6 +283,9 @@ func (tc *TypeChecker) CheckVarDecl(decl *ast.NodeVarDecl) {
 	}
 	if decl.Type != nil {
 		declaredType := tc.ParseTypeString(*decl.Type)
+		if declaredType == nil || IsError(declaredType) {
+			return
+		}
 		if !exprType.Equals(declaredType) && !TryCoerce(exprType, declaredType) {
 			tc.error(fmt.Sprintf("type mismatch for variable '%s': declared as %s but got %s", decl.Name, declaredType.Name(), exprType.Name()), &decl.Pos)
 		}

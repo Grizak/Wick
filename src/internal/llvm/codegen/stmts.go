@@ -47,6 +47,12 @@ func (g *Generator) generateStatement(stmt *ast.NodeStatement) error {
 	case stmt.Extern != nil:
 		return g.generateExtern(stmt.Extern)
 	case stmt.FuncCall != nil:
+		if _, imported := g.moduleFunctions[stmt.FuncCall.Module]; !imported {
+			if sum, tag, variant, ok := g.typeChecker.SumVariant(stmt.FuncCall.Module, stmt.FuncCall.Name); ok {
+				_, err := g.generateSumConstructor(stmt.FuncCall, sum, tag, variant)
+				return err
+			}
+		}
 		_, err := g.generateFuncCall(stmt.FuncCall)
 		return err
 	default:

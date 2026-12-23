@@ -76,6 +76,7 @@ func (p *Parser) peek(offset int) types.Token {
 			return types.Token{}
 		}
 		if result.Err != nil {
+			p.sawEOF = true
 			p.AppendDiag(types.Diagnostic{Err: result.Err})
 			return types.Token{}
 		}
@@ -102,6 +103,7 @@ func (p *Parser) consume() types.Token {
 		result := p.buffer[0]
 		p.buffer = p.buffer[1:]
 		if result.Err != nil {
+			p.sawEOF = true
 			p.AppendDiag(types.Diagnostic{Err: result.Err})
 			return types.Token{}
 		}
@@ -142,6 +144,7 @@ func (p *Parser) tryConsume(tokenType types.TokenType) bool {
 			return false
 		}
 		if result.Err != nil {
+			p.sawEOF = true
 			p.AppendDiag(types.Diagnostic{Err: result.Err})
 			return false
 		}
