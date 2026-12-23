@@ -151,3 +151,19 @@ func TestCheckVarDeclUnknownTypeReportsDiagnostic(t *testing.T) {
 		t.Fatal("unknown declared type produced no diagnostic")
 	}
 }
+
+func TestLocalSumTypeIsScopedToItsBlock(t *testing.T) {
+	checker := typesys.NewTypeChecker()
+	local := &ast.NodeSumType{Name: "Local", Variants: []ast.NodeVariant{{Name: "Present"}}}
+	program := &ast.NodeProgram{Statements: []ast.NodeStatement{{Block: &ast.NodeBlock{Statements: []ast.NodeStatement{
+		{SumType: local},
+		{VarDecl: &ast.NodeVarDecl{Name: "value", Expr: ast.NodeExpression{FuncCall: &ast.NodeFuncCall{Module: "Local", Name: "Present"}}}},
+	}}}}}
+	checker.CheckProgram(program)
+	if len(checker.Diags) != 0 {
+		t.Fatalf("local sum type produced diagnostics: %v", checker.Diags)
+	}
+	if _, _, _, ok := checker.SumVariant("Local", "Present"); ok {
+		t.Fatal("local sum type escaped its block scope")
+	}
+}

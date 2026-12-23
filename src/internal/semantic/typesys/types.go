@@ -51,6 +51,8 @@ type TypeChecker struct {
 	sumTypes           map[string]*SumType
 	checkingBodies     bool
 	registeredPrograms map[*ast.NodeProgram]bool
+	sumTypeScopes      []map[string]bool
+	sumTypeSnapshots   []map[string]*SumType
 }
 
 type SumVariant struct {
@@ -77,6 +79,8 @@ func NewTypeChecker() *TypeChecker {
 		modules:            make(map[string]map[string]types.Type),
 		sumTypes:           make(map[string]*SumType),
 		registeredPrograms: make(map[*ast.NodeProgram]bool),
+		sumTypeScopes:      []map[string]bool{{}},
+		sumTypeSnapshots:   []map[string]*SumType{},
 	}
 }
 
@@ -116,8 +120,20 @@ func (tc *TypeChecker) RegisterSumTypes(program *ast.NodeProgram) {
 		return
 	}
 	tc.registeredPrograms[program] = true
-	for _, stmt := range program.Statements {
+	tc.RegisterSumTypeStatements(program.Statements)
+}
+
+// RegisterSumTypeStatements registers declarations belonging to the current
+// lexical scope. Callers invoke it before checking or generating that scope.
+func (tc *TypeChecker) RegisterSumTypeStatements(statements []ast.NodeStatement) {
+	declared := tc.sumTypeScopes[len(tc.sumTypeScopes)-1]
+	for _, stmt := range statements {
 		if stmt.SumType != nil {
+			if declared[stmt.SumType.Name] {
+				tc.error("duplicate type: "+stmt.SumType.Name, &stmt.SumType.Pos)
+				continue
+			}
+			declared[stmt.SumType.Name] = true
 			tc.defineSumType(stmt.SumType)
 		}
 	}
@@ -196,10 +212,6 @@ func (tc *TypeChecker) CheckStatement(stmt *ast.NodeStatement) {
 }
 
 func (tc *TypeChecker) defineSumType(node *ast.NodeSumType) {
-	if _, exists := tc.sumTypes[node.Name]; exists {
-		tc.error("duplicate type: "+node.Name, &node.Pos)
-		return
-	}
 	t := &SumType{TypeName: node.Name}
 	seen := map[string]bool{}
 	for _, v := range node.Variants {
@@ -266,6 +278,7 @@ func (tc *TypeChecker) CheckMatch(node *ast.NodeMatch) {
 func (tc *TypeChecker) CheckBlock(block *ast.NodeBlock) {
 	tc.EnterScope()
 	defer tc.ExitScope()
+	tc.RegisterSumTypeStatements(block.Statements)
 
 	for _, stmt := range block.Statements {
 		tc.CheckStatement(&stmt)
@@ -844,19 +857,28 @@ func (tc *TypeChecker) DefineModule(namespace string, functions map[string]types
 // EnterScope creates a new child scope for variables
 func (tc *TypeChecker) EnterScope() {
 	tc.env = tc.env.Child()
+	snapshot := make(map[string]*SumType, len(tc.sumTypes))
+	for name, sum := range tc.sumTypes {
+		snapshot[name] = sum
+	}
+	tc.sumTypeSnapshots = append(tc.sumTypeSnapshots, snapshot)
+	tc.sumTypeScopes = append(tc.sumTypeScopes, make(map[string]bool))
 }
 
 // ExitScope returns to the parent scope
 func (tc *TypeChecker) ExitScope() {
 	if tc.env.parent != nil {
 		tc.env = tc.env.parent
+		tc.sumTypes = tc.sumTypeSnapshots[len(tc.sumTypeSnapshots)-1]
+		tc.sumTypeSnapshots = tc.sumTypeSnapshots[:len(tc.sumTypeSnapshots)-1]
+		tc.sumTypeScopes = tc.sumTypeScopes[:len(tc.sumTypeScopes)-1]
 	}
 }
 
 func (tc *TypeChecker) CheckIf(node *ast.NodeIf) {
 	// Check condition is a bool expression
 	condType := tc.CheckExpression(node.Condition)
-	if condType == nil {
+	if condType == nil || IsError(condType) {
 		return
 	}
 	if !isBool(condType) {
@@ -880,7 +902,6 @@ func (tc *TypeChecker) CheckFor(node *ast.NodeFor) {
 		tc.ExitScope()
 		tc.loopDepth--
 	}()
-
 	// Check init statement
 	if node.Init != nil {
 		tc.CheckStatement(node.Init)
@@ -889,10 +910,10 @@ func (tc *TypeChecker) CheckFor(node *ast.NodeFor) {
 	// Check condition is bool
 	if node.Condition != nil {
 		condType := tc.CheckExpression(*node.Condition)
+		if condType == nil || IsError(condType) {
+			return
+		}
 		if !isBool(condType) {
-			if condType == nil {
-				return
-			}
 			tc.error(fmt.Sprintf("for condition must be a bool, got %s", condType.Name()), &node.Pos)
 			return
 		}
@@ -903,12 +924,19 @@ func (tc *TypeChecker) CheckFor(node *ast.NodeFor) {
 		tc.CheckStatement(node.Post)
 	}
 
-	// Check body — don't enter a new scope here since we already entered one
-	// to include the init variable
+	// Keep body declarations scoped away from the loop initializer.
+	tc.EnterScope()
+	tc.RegisterSumTypeStatements(node.Body.Statements)
+	defer tc.ExitScope()
 	for _, stmt := range node.Body.Statements {
 		tc.CheckStatement(&stmt)
 	}
 }
+
+// EnterLoop and ExitLoop keep code generation-time checks in sync with the
+// enclosing loop when they validate statements such as match arms.
+func (tc *TypeChecker) EnterLoop() { tc.loopDepth++ }
+func (tc *TypeChecker) ExitLoop()  { tc.loopDepth-- }
 
 func (tc *TypeChecker) CheckBreak(node *ast.NodeBreak) {
 	if tc.loopDepth == 0 {

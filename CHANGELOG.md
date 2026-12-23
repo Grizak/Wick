@@ -6,7 +6,7 @@
 
 - Add payload-carrying sum types, variant construction, exhaustive matches, and LLVM lowering
 - Fix compiler segfault on undeclared variables inside function bodies
-- Semantic analyzer now type-checks function bodies
+- Semantic analyzer type-checks non-generic function bodies, but skips generic function bodies and standalone call statements; undeclared variables in unused generic bodies are not reported by this pass
 
 ## [v5.2.2] - 2026-12-22
 

@@ -77,5 +77,6 @@ func (g *Generator) generateBlock(block *ast.NodeBlock) error {
 	g.typeChecker.EnterScope()
 	defer g.exitScope()
 	defer g.typeChecker.ExitScope()
+	g.typeChecker.RegisterSumTypeStatements(block.Statements)
 	return g.generateStatements(block.Statements)
 }

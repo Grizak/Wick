@@ -146,6 +146,29 @@ func TestParseReturnsLocatedSyntaxAndLexerErrors(t *testing.T) {
 	})
 }
 
+func TestParseMatchTerminatesOnLexerError(t *testing.T) {
+	done := make(chan error, 1)
+	go func() {
+		source := "match value { $"
+		input := make(chan types.LexerResult, len([]rune(source))+1)
+		lexer.NewLexer(source, "broken_match.wk").Tokenize(input)
+		_, diags := parser.NewParser().Parse(input, ".")
+		var err error
+		for _, diag := range diags {
+			err = errors.Join(err, diag.Err)
+		}
+		done <- err
+	}()
+	select {
+	case err := <-done:
+		if err == nil || !strings.Contains(err.Error(), "unexpected character") {
+			t.Fatalf("expected lexer diagnostic for malformed match, got %v", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("parser did not terminate after lexer error inside match")
+	}
+}
+
 func TestParseRequiresSeparatorsBetweenStatements(t *testing.T) {
 	t.Run("semicolon separator", func(t *testing.T) {
 		program := parse(t, "sample.wk", "let first = 1; let second = 2")

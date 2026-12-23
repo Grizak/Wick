@@ -10,14 +10,15 @@ import (
 )
 
 type Parser struct {
-	input      chan types.LexerResult
-	buffer     []types.LexerResult
-	Libs       []string
-	libsSeen   map[string]bool
-	sawEOF     bool
-	Diags      []types.Diagnostic
-	typeParams map[string]bool
-	typeNames  map[string]bool
+	input       chan types.LexerResult
+	buffer      []types.LexerResult
+	Libs        []string
+	libsSeen    map[string]bool
+	sawEOF      bool
+	lexerFailed bool
+	Diags       []types.Diagnostic
+	typeParams  map[string]bool
+	typeNames   map[string]bool
 }
 
 func NewParser() *Parser {
@@ -72,10 +73,12 @@ func (p *Parser) peek(offset int) types.Token {
 		result, ok := <-p.input
 		if !ok {
 			// The lexer should emit EOF before closing the channel.
+			p.lexerFailed = true
 			p.AppendDiag(types.Diagnostic{Err: fmt.Errorf("lexer input closed before EOF (peek)")})
 			return types.Token{}
 		}
 		if result.Err != nil {
+			p.lexerFailed = true
 			p.sawEOF = true
 			p.AppendDiag(types.Diagnostic{Err: result.Err})
 			return types.Token{}

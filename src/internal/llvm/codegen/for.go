@@ -5,8 +5,10 @@ import "github.com/Grizak/Wick/src/internal/ast"
 func (g *Generator) generateFor(node *ast.NodeFor) error {
 	g.enterScope()
 	g.typeChecker.EnterScope()
+	g.typeChecker.EnterLoop()
 	defer g.exitScope()
 	defer g.typeChecker.ExitScope()
+	defer g.typeChecker.ExitLoop()
 
 	g.clearMutableStaticValues()
 

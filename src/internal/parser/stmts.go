@@ -76,8 +76,12 @@ func (p *Parser) parseStatements(terminator types.TokenType) []ast.NodeStatement
 			expr := p.parseComparison()
 			p.expect(types.TokenOpenBrace)
 			node := &ast.NodeMatch{Expr: expr, Pos: token.Pos}
-			for p.peek(0).Type != types.TokenCloseBrace && p.peek(0).Type != types.TokenEOF {
-				if p.peek(0).Type == types.TokenNewline || p.peek(0).Type == types.TokenSemicolon {
+			for !p.lexerFailed {
+				next := p.peek(0)
+				if next.Type == types.TokenCloseBrace || next.Type == types.TokenEOF {
+					break
+				}
+				if next.Type == types.TokenNewline || next.Type == types.TokenSemicolon {
 					p.consume()
 					continue
 				}

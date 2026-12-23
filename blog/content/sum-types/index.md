@@ -1,7 +1,7 @@
 ---
 title: "Sum types, and the segfault they found"
 date: 2026-12-23
-description: "Wick 5.3.0 adds sum types. Probing them before release found that the compiler segfaulted on any undeclared variable inside a function."
+description: "Wick 5.3.0 adds sum types and fixes a compiler crash when checking undeclared variables in function bodies."
 draft: false
 ---
 
@@ -24,8 +24,9 @@ several variants, and each variant can carry a payload:
     }
 
 Matches are exhaustive. Leave out a variant and the compiler
-tells you which one is missing. Under the hood a sum value is a
-tag plus a payload slot, lowered to an LLVM struct.
+reports “non-exhaustive match for Result”; it does not identify
+the missing variant. Under the hood a sum value is a tag plus a
+payload slot, lowered to an LLVM struct.
 
 Before writing this post I probed the edges of the feature to
 see what actually worked. Some limits are deliberate for now:
@@ -54,9 +55,11 @@ functions.
 
 The fix is to check function bodies in the analyzer, after all
 signatures are registered so forward references and recursion
-resolve. Type inference also returns a sentinel error type
-instead of nil now, so a missed check produces a diagnostic
-instead of a crash.
+resolve. This pass skips generic function bodies and standalone
+call statements, so an undeclared variable in an unused generic
+body is not reported by the analyzer. Type inference also returns
+a sentinel error type instead of nil now, so a missed check
+produces a diagnostic instead of a crash.
 
 Known limitations, so nobody has to discover them by crashing:
 
