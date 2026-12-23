@@ -19,6 +19,7 @@ func TestGenerateBuildsVerifiedLLVMModule(t *testing.T) {
 	source := `fn add(a: i64, b: i64 = 2): i64 {
 	return a + b
 }
+
 fn increment(value: i32): i32 {
 	return value + 1
 }
@@ -84,6 +85,51 @@ fn main(): i32 {
 	} {
 		if !strings.Contains(ir, expected) {
 			t.Errorf("generated IR does not contain %q:\n%s", expected, ir)
+		}
+	}
+}
+
+func TestGenerateSumTypesAndMatch(t *testing.T) {
+	source := `type Result = Ok(i64) | Err(string)
+fn preserve(result: Result): Result {
+	return result
+}
+fn main(): i32 {
+	let result: Result = preserve(Result.Err("bad"))
+	match result {
+		Ok(value) { exit(value) }
+		Err(message) { exit(1) }
+	}
+	return 0
+}`
+	lex := lexer.NewLexer(source, "sum.wk")
+	tokens := make(chan types.LexerResult, 4096)
+	go lex.Tokenize(tokens)
+	program, diags := parser.NewParser().Parse(tokens, ".")
+	if len(diags) != 0 {
+		t.Fatalf("parse sum program: %v", diags)
+	}
+	if diags := analysis.NewAnalyzer().CheckProgram(&program); len(diags) != 0 {
+		t.Fatalf("analyze sum program: %v", diags)
+	}
+
+	ctx := llvm.NewContext()
+	defer ctx.Dispose()
+	mod := ctx.NewModule("sum.wk")
+	defer mod.Dispose()
+	builder := ctx.NewBuilder()
+	defer builder.Dispose()
+	target, err := target.NewTarget("linux/amd64")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := NewGenerator(&program).Generate(mod, target, builder, ctx); err != nil {
+		t.Fatalf("generate sum program: %v", err)
+	}
+	ir := mod.String()
+	for _, expected := range []string{"{ i32, i64 }", "extractvalue", "switch i32", "inttoptr"} {
+		if !strings.Contains(ir, expected) {
+			t.Errorf("sum IR lacks %q:\n%s", expected, ir)
 		}
 	}
 }

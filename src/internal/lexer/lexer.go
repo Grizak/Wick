@@ -29,6 +29,7 @@ var singleCharTokens = map[rune]types.TokenType{
 	//'=': types.TokenEquals, // Handled by lexOperator
 	';': types.TokenSemicolon,
 	'@': types.TokenAt,
+	'|': types.TokenPipe,
 }
 
 var keywords = map[string]types.TokenType{
@@ -47,6 +48,8 @@ var keywords = map[string]types.TokenType{
 	"import":   types.TokenImport,
 	"extern":   types.TokenExtern,
 	"libs":     types.TokenLibs,
+	"type":     types.TokenTypeDecl,
+	"match":    types.TokenMatch,
 }
 
 type Lexer struct {

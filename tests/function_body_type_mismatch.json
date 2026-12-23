@@ -1,0 +1,8 @@
+{
+  "cmd": "build",
+  "exit_code": 1,
+  "stdout_contains": [
+    "type mismatch"
+  ],
+  "expected_stdout": ""
+}

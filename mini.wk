@@ -1,5 +1,7 @@
 import "std/fmt.wk"
 
+type something = Text(string) | Number(int)
+
 fn main(): i32 {
   print("hello world")
   return 0

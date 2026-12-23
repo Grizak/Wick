@@ -104,7 +104,7 @@ func (g *Generator) validateRootProgram() error {
 	hasMain := false
 	for _, stmt := range g.root.Statements {
 		switch {
-		case stmt.Import != nil || stmt.Extern != nil:
+		case stmt.Import != nil || stmt.Extern != nil || stmt.SumType != nil:
 			continue
 		case stmt.VarDecl != nil && stmt.VarDecl.Expr.FuncDecl != nil:
 			if stmt.VarDecl.Name == "main" {
@@ -157,13 +157,15 @@ func (g *Generator) defineProgramModules(program *ast.NodeProgram) error {
 			continue
 		}
 		functions := make(map[string]types.Type)
+		declaringChecker := typesys.NewTypeChecker()
+		declaringChecker.RegisterSumTypes(stmt.Import.Program)
 		for _, moduleStmt := range stmt.Import.Program.Statements {
 			decl := moduleStmt.VarDecl
 			if decl == nil || decl.Expr.FuncDecl == nil {
 				continue
 			}
 			expr := decl.Expr
-			fnType := g.typeChecker.InferType(&expr)
+			fnType := declaringChecker.InferType(&expr)
 			functions[decl.Name] = fnType
 		}
 		g.typeChecker.DefineModule(stmt.Import.Namespace, functions)
@@ -215,6 +217,7 @@ func (g *Generator) generateModule(program *ast.NodeProgram) error {
 	g.scope = NewScope(nil)
 	g.globalScope = g.scope
 	g.typeChecker = typesys.NewTypeChecker()
+	g.typeChecker.RegisterSumTypes(program)
 	g.typeChecker.Environment().Define("exit", &typesys.FunctionType{
 		ParamTypes: []types.Type{&typesys.Int64Type{}},
 		ReturnType: &typesys.VoidType{},
@@ -422,6 +425,8 @@ func (g *Generator) llvmType(t types.Type) llvm.Type {
 		return g.context.Int64Type()
 	case *typesys.Int32Type:
 		return g.context.Int32Type()
+	case *typesys.Int8Type:
+		return g.context.Int8Type()
 	case *typesys.FloatType:
 		return g.context.DoubleType()
 	case *typesys.BoolType:
@@ -436,6 +441,8 @@ func (g *Generator) llvmType(t types.Type) llvm.Type {
 		return llvm.ArrayType(g.llvmType(t.ElementType), t.Length)
 	case *typesys.StringType:
 		return llvm.PointerType(g.context.Int8Type(), 0)
+	case *typesys.SumType:
+		return g.context.StructType([]llvm.Type{g.context.Int32Type(), g.context.Int64Type()}, false)
 	default:
 		return g.context.Int64Type()
 	}

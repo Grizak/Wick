@@ -44,16 +44,43 @@ func (env *TypeEnvironment) Child() *TypeEnvironment {
 
 // TypeChecker validates type correctness
 type TypeChecker struct {
-	env       *TypeEnvironment
-	loopDepth int // incremented when entering a loop, decremented when leaving
-	modules   map[string]map[string]types.Type
-	Diags     []types.Diagnostic
+	env                *TypeEnvironment
+	loopDepth          int // incremented when entering a loop, decremented when leaving
+	modules            map[string]map[string]types.Type
+	Diags              []types.Diagnostic
+	sumTypes           map[string]*SumType
+	checkingBodies     bool
+	registeredPrograms map[*ast.NodeProgram]bool
+	sumTypeScopes      []map[string]bool
+	sumTypeSnapshots   []map[string]*SumType
+}
+
+type SumVariant struct {
+	Name       string
+	Payload    types.Type
+	HasPayload bool
+}
+type SumType struct {
+	TypeName string
+	Variants []SumVariant
+}
+
+func (t *SumType) Name() string     { return t.TypeName }
+func (t *SumType) LLVMType() string { return "{i32, i64}" }
+func (t *SumType) SizeBytes() int   { return 16 }
+func (t *SumType) Equals(other types.Type) bool {
+	o, ok := other.(*SumType)
+	return ok && t.TypeName == o.TypeName
 }
 
 func NewTypeChecker() *TypeChecker {
 	return &TypeChecker{
-		env:     NewTypeEnvironment(),
-		modules: make(map[string]map[string]types.Type),
+		env:                NewTypeEnvironment(),
+		modules:            make(map[string]map[string]types.Type),
+		sumTypes:           make(map[string]*SumType),
+		registeredPrograms: make(map[*ast.NodeProgram]bool),
+		sumTypeScopes:      []map[string]bool{{}},
+		sumTypeSnapshots:   []map[string]*SumType{},
 	}
 }
 
@@ -62,6 +89,7 @@ func (tc *TypeChecker) Environment() *TypeEnvironment {
 }
 
 func (tc *TypeChecker) CheckProgram(program *ast.NodeProgram) {
+	tc.RegisterSumTypes(program)
 	for _, stmt := range program.Statements {
 		if stmt.Extern != nil {
 			tc.CheckExtern(stmt.Extern)
@@ -81,12 +109,57 @@ func (tc *TypeChecker) CheckProgram(program *ast.NodeProgram) {
 		}
 		tc.CheckVarDecl(stmt.VarDecl)
 	}
+	tc.checkingBodies = true
 	for _, stmt := range program.Statements {
 		tc.CheckStatement(&stmt)
 	}
 }
 
+func (tc *TypeChecker) RegisterSumTypes(program *ast.NodeProgram) {
+	if tc.registeredPrograms[program] {
+		return
+	}
+	tc.registeredPrograms[program] = true
+	tc.RegisterSumTypeStatements(program.Statements)
+}
+
+// RegisterSumTypeStatements registers declarations belonging to the current
+// lexical scope. Callers invoke it before checking or generating that scope.
+func (tc *TypeChecker) RegisterSumTypeStatements(statements []ast.NodeStatement) {
+	declared := tc.sumTypeScopes[len(tc.sumTypeScopes)-1]
+	for _, stmt := range statements {
+		if stmt.SumType != nil {
+			if declared[stmt.SumType.Name] {
+				tc.error("duplicate type: "+stmt.SumType.Name, &stmt.SumType.Pos)
+				continue
+			}
+			declared[stmt.SumType.Name] = true
+			tc.defineSumType(stmt.SumType)
+		}
+	}
+}
+
+func (tc *TypeChecker) SumVariant(typeName, variantName string) (*SumType, int, SumVariant, bool) {
+	t, ok := tc.sumTypes[typeName]
+	if !ok {
+		return nil, 0, SumVariant{}, false
+	}
+	for i, variant := range t.Variants {
+		if variant.Name == variantName {
+			return t, i, variant, true
+		}
+	}
+	return t, 0, SumVariant{}, false
+}
+
 func (tc *TypeChecker) CheckStatement(stmt *ast.NodeStatement) {
+	if stmt.SumType != nil {
+		return
+	}
+	if stmt.Match != nil {
+		tc.CheckMatch(stmt.Match)
+		return
+	}
 	if stmt.Exit != nil {
 		tc.CheckExit(stmt.Exit)
 		return
@@ -129,12 +202,83 @@ func (tc *TypeChecker) CheckStatement(stmt *ast.NodeStatement) {
 	if stmt.FuncCall != nil {
 		return
 	}
+	if stmt.Return != nil {
+		if stmt.Return.Expr != nil {
+			tc.CheckExpression(*stmt.Return.Expr)
+		}
+		return
+	}
 	tc.error("unknown statement type", nil)
+}
+
+func (tc *TypeChecker) defineSumType(node *ast.NodeSumType) {
+	t := &SumType{TypeName: node.Name}
+	seen := map[string]bool{}
+	for _, v := range node.Variants {
+		if seen[v.Name] {
+			tc.error("duplicate variant: "+v.Name, &node.Pos)
+			continue
+		}
+		seen[v.Name] = true
+		variant := SumVariant{Name: v.Name, HasPayload: v.Payload != nil}
+		if v.Payload != nil {
+			variant.Payload = tc.ParseTypeString(*v.Payload)
+			if variant.Payload == nil {
+				continue
+			}
+		}
+		t.Variants = append(t.Variants, variant)
+	}
+	tc.sumTypes[node.Name] = t
+}
+
+func (tc *TypeChecker) CheckMatch(node *ast.NodeMatch) {
+	t, ok := tc.CheckExpression(node.Expr).(*SumType)
+	if !ok {
+		tc.error("match requires a sum type", &node.Pos)
+		return
+	}
+	seen := map[string]bool{}
+	for _, arm := range node.Arms {
+		var variant *SumVariant
+		for i := range t.Variants {
+			if t.Variants[i].Name == arm.Variant {
+				variant = &t.Variants[i]
+				break
+			}
+		}
+		if variant == nil {
+			tc.error("unknown variant: "+arm.Variant, &arm.Pos)
+			continue
+		}
+		if seen[arm.Variant] {
+			tc.error("duplicate match arm: "+arm.Variant, &arm.Pos)
+			continue
+		}
+		seen[arm.Variant] = true
+		if variant.HasPayload != (arm.Binding != nil) {
+			tc.error("match binding does not match variant payload", &arm.Pos)
+		}
+		tc.EnterScope()
+		if arm.Binding != nil && variant.Payload != nil {
+			tc.env.Define(*arm.Binding, variant.Payload)
+		}
+		loopDepth := tc.loopDepth
+		for _, stmt := range arm.Body.Statements {
+			tc.CheckStatement(&stmt)
+		}
+		tc.loopDepth = loopDepth
+		tc.ExitScope()
+	}
+	if len(seen) != len(t.Variants) {
+		tc.error("non-exhaustive match for "+t.Name(), &node.Pos)
+	}
 }
 
 func (tc *TypeChecker) CheckBlock(block *ast.NodeBlock) {
 	tc.EnterScope()
 	defer tc.ExitScope()
+	tc.RegisterSumTypeStatements(block.Statements)
 
 	for _, stmt := range block.Statements {
 		tc.CheckStatement(&stmt)
@@ -147,12 +291,14 @@ func (tc *TypeChecker) CheckExit(exit *ast.NodeExit) {
 
 func (tc *TypeChecker) CheckVarDecl(decl *ast.NodeVarDecl) {
 	exprType := tc.CheckExpression(decl.Expr)
-	if exprType == nil || exprType.Name() == "" {
+	if exprType == nil || IsError(exprType) || exprType.Name() == "" {
 		return
 	}
 	if decl.Type != nil {
-		// Parse the declared type string
 		declaredType := tc.ParseTypeString(*decl.Type)
+		if declaredType == nil || IsError(declaredType) {
+			return
+		}
 		if !exprType.Equals(declaredType) && !TryCoerce(exprType, declaredType) {
 			tc.error(fmt.Sprintf("type mismatch for variable '%s': declared as %s but got %s", decl.Name, declaredType.Name(), exprType.Name()), &decl.Pos)
 		}
@@ -160,11 +306,32 @@ func (tc *TypeChecker) CheckVarDecl(decl *ast.NodeVarDecl) {
 	} else {
 		tc.env.Define(decl.Name, exprType)
 	}
+
+	// Check function bodies. Define the name first so
+	// recursive calls resolve.
+	if tc.checkingBodies && decl.Expr.FuncDecl != nil && len(decl.Expr.FuncDecl.TypeParams) == 0 {
+		tc.checkFunctionBody(decl.Expr.FuncDecl, exprType)
+	}
+}
+
+func (tc *TypeChecker) checkFunctionBody(fn *ast.NodeFuncDecl, fnType types.Type) {
+	ft, ok := fnType.(*FunctionType)
+	if !ok {
+		return
+	}
+	tc.EnterScope()
+	defer tc.ExitScope()
+	for i, param := range fn.Params {
+		if i < len(ft.ParamTypes) && ft.ParamTypes[i] != nil {
+			tc.env.Define(param.Name, ft.ParamTypes[i])
+		}
+	}
+	tc.CheckBlock(&fn.Body)
 }
 
 func (tc *TypeChecker) CheckVarAssign(assign *ast.NodeVarAssign) {
 	exprType := tc.CheckExpression(assign.Expr)
-	if exprType == nil || exprType.Name() == "" {
+	if exprType == nil || IsError(exprType) || exprType.Name() == "" {
 		return
 	}
 	varType, exists := tc.env.Lookup(assign.Name)
@@ -172,7 +339,7 @@ func (tc *TypeChecker) CheckVarAssign(assign *ast.NodeVarAssign) {
 		tc.error(fmt.Sprintf("undeclared variable: %s", assign.Name), &assign.Pos)
 		return
 	}
-	if !exprType.Equals(varType) {
+	if !exprType.Equals(varType) && !TryCoerce(exprType, varType) {
 		tc.error(fmt.Sprintf("type mismatch in assignment to variable '%s': expected %s but got %s", assign.Name, varType.Name(), exprType.Name()), &assign.Pos)
 	}
 }
@@ -186,7 +353,7 @@ func (tc *TypeChecker) CheckBinaryOp(expr *ast.NodeBinExpr, left, right types.Ty
 	if expr.Op == "+" || expr.Op == "-" || expr.Op == "*" || expr.Op == "/" {
 		if !isNumeric(left) || !isNumeric(right) {
 			tc.error(fmt.Sprintf("arithmetic operator '%s' requires numeric types, got %s and %s", expr.Op, left.Name(), right.Name()), &expr.Pos)
-			return nil
+			return &ErrorType{}
 		}
 		// Type promotion: if either is float, result is float
 		if isFloat(left) || isFloat(right) {
@@ -199,7 +366,7 @@ func (tc *TypeChecker) CheckBinaryOp(expr *ast.NodeBinExpr, left, right types.Ty
 	if expr.Op == "==" || expr.Op == "!=" {
 		if !left.Equals(right) {
 			tc.error(fmt.Sprintf("comparison operator '%s' requires same types, got %s and %s", expr.Op, left.Name(), right.Name()), &expr.Pos)
-			return nil
+			return &ErrorType{}
 		}
 		return &BoolType{}
 	}
@@ -207,7 +374,7 @@ func (tc *TypeChecker) CheckBinaryOp(expr *ast.NodeBinExpr, left, right types.Ty
 	if expr.Op == "<" || expr.Op == ">" || expr.Op == "<=" || expr.Op == ">=" {
 		if !isNumeric(left) || !isNumeric(right) {
 			tc.error(fmt.Sprintf("relational operator '%s' requires numeric types, got %s and %s", expr.Op, left.Name(), right.Name()), &expr.Pos)
-			return nil
+			return &ErrorType{}
 		}
 		return &BoolType{}
 	}
@@ -216,13 +383,13 @@ func (tc *TypeChecker) CheckBinaryOp(expr *ast.NodeBinExpr, left, right types.Ty
 	if expr.Op == "&&" || expr.Op == "||" {
 		if !isBool(left) || !isBool(right) {
 			tc.error(fmt.Sprintf("logical operator '%s' requires bool types, got %s and %s", expr.Op, left.Name(), right.Name()), &expr.Pos)
-			return nil
+			return &ErrorType{}
 		}
 		return &BoolType{}
 	}
 
 	tc.error(fmt.Sprintf("unknown operator: %s", expr.Op), &expr.Pos)
-	return nil
+	return &ErrorType{}
 }
 
 func isNumeric(t types.Type) bool {
@@ -273,7 +440,7 @@ func (tc *TypeChecker) InferType(expr *ast.NodeExpression) types.Type {
 		typ, exists := tc.env.Lookup(*expr.Ident)
 		if !exists {
 			tc.error(fmt.Sprintf("undeclared variable: %s", *expr.Ident), &expr.Pos)
-			return nil
+			return &ErrorType{}
 		}
 		return typ
 	}
@@ -286,15 +453,15 @@ func (tc *TypeChecker) InferType(expr *ast.NodeExpression) types.Type {
 			if p.Default == nil {
 				if seenDefault {
 					tc.error(fmt.Sprintf("parameter '%s' without a default cannot follow a defaulted parameter", p.Name), &p.Pos)
-					return nil
+					return &ErrorType{}
 				}
 				if p.Type == nil {
 					tc.error(fmt.Sprintf("parameter '%s' requires an explicit type or a default value", p.Name), &p.Pos)
-					return nil
+					return &ErrorType{}
 				}
 				t := tc.parseFunctionTypeString(*p.Type, expr.FuncDecl.TypeParams)
 				if t == nil {
-					return nil
+					return &ErrorType{}
 				}
 				paramTypes[i] = t
 				continue
@@ -305,18 +472,18 @@ func (tc *TypeChecker) InferType(expr *ast.NodeExpression) types.Type {
 			if p.Type != nil {
 				declaredType := tc.parseFunctionTypeString(*p.Type, expr.FuncDecl.TypeParams)
 				if declaredType == nil {
-					return nil
+					return &ErrorType{}
 				}
-				if defaultType != nil && !declaredType.Equals(defaultType) && !TryCoerce(defaultType, declaredType) {
+				if defaultType != nil && !IsError(defaultType) && !declaredType.Equals(defaultType) && !TryCoerce(defaultType, declaredType) {
 					tc.error(fmt.Sprintf(
 						"parameter '%s': default value type %s does not match declared type %s",
 						p.Name, defaultType.Name(), declaredType.Name()), &p.Pos)
-					return nil
+					return &ErrorType{}
 				}
 				paramTypes[i] = declaredType
 			} else {
 				if defaultType == nil {
-					return nil
+					return &ErrorType{}
 				}
 				paramTypes[i] = defaultType // e.g. `a = 5` infers i64 from the literal
 			}
@@ -335,7 +502,7 @@ func (tc *TypeChecker) InferType(expr *ast.NodeExpression) types.Type {
 		} else {
 			retType := tc.parseFunctionTypeString(*expr.FuncDecl.ReturnType, expr.FuncDecl.TypeParams)
 			if retType == nil {
-				return nil
+				return &ErrorType{}
 			}
 			return &FunctionType{
 				TypeParams: expr.FuncDecl.TypeParams,
@@ -352,13 +519,13 @@ func (tc *TypeChecker) InferType(expr *ast.NodeExpression) types.Type {
 	if expr.BinExpr != nil {
 		leftType := tc.InferType(&expr.BinExpr.Left)
 		rightType := tc.InferType(&expr.BinExpr.Right)
-		if leftType == nil || rightType == nil {
-			return nil
+		if leftType == nil || rightType == nil || IsError(leftType) || IsError(rightType) {
+			return &ErrorType{}
 		}
 		return tc.CheckBinaryOp(expr.BinExpr, leftType, rightType)
 	}
 	tc.error("unknown expression type", &expr.Pos)
-	return nil
+	return &ErrorType{}
 }
 
 func (tc *TypeChecker) parseFunctionTypeString(typeName string, typeParams []string) types.Type {
@@ -463,6 +630,9 @@ func TryCoerce(from, to types.Type) bool {
 	if from == nil || to == nil {
 		return false
 	}
+	if IsError(from) || IsError(to) {
+		return true
+	}
 	if from.Equals(to) {
 		return true
 	}
@@ -484,6 +654,9 @@ func TryCoerce(from, to types.Type) bool {
 // ParseTypeString converts a type annotation string into a Type object
 // Supports: i32, i64, f64, bool, string, int, float, *Type, [N]Type
 func (tc *TypeChecker) ParseTypeString(typeStr string) types.Type {
+	if sum, ok := tc.sumTypes[typeStr]; ok {
+		return sum
+	}
 	if strings.HasPrefix(strings.TrimSpace(typeStr), "fn(") {
 		return tc.parseFunctionTypeString(typeStr, nil)
 	}
@@ -549,6 +722,33 @@ func (tc *TypeChecker) ParseTypeString(typeStr string) types.Type {
 
 // CheckFunctionCall validates a function call and returns the return type
 func (tc *TypeChecker) CheckFunctionCall(call *ast.NodeFuncCall) types.Type {
+	if sum, ok := tc.sumTypes[call.Module]; ok {
+		for _, variant := range sum.Variants {
+			if variant.Name != call.Name {
+				continue
+			}
+			if variant.HasPayload {
+				if len(call.Args) != 1 {
+					tc.error(fmt.Sprintf("variant %s expects one payload", call.Name), &call.Pos)
+					return &ErrorType{}
+				}
+				arg := tc.CheckExpression(call.Args[0])
+				if arg == nil || IsError(arg) {
+					return &ErrorType{}
+				}
+				if !arg.Equals(variant.Payload) && !TryCoerce(arg, variant.Payload) {
+					tc.error("variant payload type mismatch", &call.Pos)
+					return &ErrorType{}
+				}
+			} else if len(call.Args) != 0 {
+				tc.error(fmt.Sprintf("variant %s expects no payload", call.Name), &call.Pos)
+				return &ErrorType{}
+			}
+			return sum
+		}
+		tc.error(fmt.Sprintf("unknown variant: %s.%s", call.Module, call.Name), &call.Pos)
+		return &ErrorType{}
+	}
 	// Look up the function type
 	var fnType types.Type
 	var exists bool
@@ -556,26 +756,26 @@ func (tc *TypeChecker) CheckFunctionCall(call *ast.NodeFuncCall) types.Type {
 		module, moduleExists := tc.modules[call.Module]
 		if !moduleExists {
 			tc.error(fmt.Sprintf("undeclared module: %s", call.Module), &call.Pos)
-			return nil
+			return &ErrorType{}
 		}
 		fnType, exists = module[call.Name]
 		if !exists {
 			tc.error(fmt.Sprintf("undeclared function: %s.%s", call.Module, call.Name), &call.Pos)
-			return nil
+			return &ErrorType{}
 		}
 	} else {
 		fnType, exists = tc.env.Lookup(call.Name)
 	}
 	if !exists {
 		tc.error(fmt.Sprintf("undeclared function: %s", call.Name), &call.Pos)
-		return nil
+		return &ErrorType{}
 	}
 
 	// Verify it's actually a function type
 	fn, ok := fnType.(*FunctionType)
 	if !ok {
 		tc.error(fmt.Sprintf("%s is not a function", call.Name), &call.Pos)
-		return nil
+		return &ErrorType{}
 	}
 
 	// Check argument count
@@ -583,24 +783,24 @@ func (tc *TypeChecker) CheckFunctionCall(call *ast.NodeFuncCall) types.Type {
 	if len(call.Args) < required || len(call.Args) > len(fn.ParamTypes) {
 		tc.error(fmt.Sprintf("function %s expects %d to %d arguments, got %d",
 			call.Name, required, len(fn.ParamTypes), len(call.Args)), &call.Pos)
-		return nil
+		return &ErrorType{}
 	}
 
 	if len(fn.TypeParams) == 0 && len(call.TypeArgs) > 0 {
 		tc.error(fmt.Sprintf("function %s is not generic", call.Name), &call.Pos)
-		return nil
+		return &ErrorType{}
 	}
 	if len(call.TypeArgs) > 0 && len(call.TypeArgs) != len(fn.TypeParams) {
 		tc.error(fmt.Sprintf("function %s expects %d type argument(s), got %d",
 			call.Name, len(fn.TypeParams), len(call.TypeArgs)), &call.Pos)
-		return nil
+		return &ErrorType{}
 	}
 
 	argTypes := make([]types.Type, len(call.Args))
 	for i, arg := range call.Args {
 		argTypes[i] = tc.CheckExpression(arg)
-		if argTypes[i] == nil {
-			return nil
+		if argTypes[i] == nil || IsError(argTypes[i]) {
+			return &ErrorType{}
 		}
 	}
 
@@ -609,7 +809,7 @@ func (tc *TypeChecker) CheckFunctionCall(call *ast.NodeFuncCall) types.Type {
 		for i, param := range fn.TypeParams {
 			argType := tc.ParseTypeString(call.TypeArgs[i])
 			if argType == nil {
-				return nil
+				return &ErrorType{}
 			}
 			typeArgs[param] = argType
 		}
@@ -617,7 +817,7 @@ func (tc *TypeChecker) CheckFunctionCall(call *ast.NodeFuncCall) types.Type {
 		inferred, err := InferTypeArguments(fn, argTypes)
 		if err != nil {
 			tc.error(err.Error(), &call.Pos)
-			return nil
+			return &ErrorType{}
 		}
 		typeArgs = inferred
 	}
@@ -629,7 +829,7 @@ func (tc *TypeChecker) CheckFunctionCall(call *ast.NodeFuncCall) types.Type {
 		if !argType.Equals(paramType) && !TryCoerce(argType, paramType) {
 			tc.error(fmt.Sprintf("function %s argument %d: expected %s, got %s",
 				call.Name, i+1, paramType.Name(), argType.Name()), &call.Pos)
-			return nil
+			return &ErrorType{}
 		}
 	}
 
@@ -657,19 +857,28 @@ func (tc *TypeChecker) DefineModule(namespace string, functions map[string]types
 // EnterScope creates a new child scope for variables
 func (tc *TypeChecker) EnterScope() {
 	tc.env = tc.env.Child()
+	snapshot := make(map[string]*SumType, len(tc.sumTypes))
+	for name, sum := range tc.sumTypes {
+		snapshot[name] = sum
+	}
+	tc.sumTypeSnapshots = append(tc.sumTypeSnapshots, snapshot)
+	tc.sumTypeScopes = append(tc.sumTypeScopes, make(map[string]bool))
 }
 
 // ExitScope returns to the parent scope
 func (tc *TypeChecker) ExitScope() {
 	if tc.env.parent != nil {
 		tc.env = tc.env.parent
+		tc.sumTypes = tc.sumTypeSnapshots[len(tc.sumTypeSnapshots)-1]
+		tc.sumTypeSnapshots = tc.sumTypeSnapshots[:len(tc.sumTypeSnapshots)-1]
+		tc.sumTypeScopes = tc.sumTypeScopes[:len(tc.sumTypeScopes)-1]
 	}
 }
 
 func (tc *TypeChecker) CheckIf(node *ast.NodeIf) {
 	// Check condition is a bool expression
 	condType := tc.CheckExpression(node.Condition)
-	if condType == nil {
+	if condType == nil || IsError(condType) {
 		return
 	}
 	if !isBool(condType) {
@@ -693,7 +902,6 @@ func (tc *TypeChecker) CheckFor(node *ast.NodeFor) {
 		tc.ExitScope()
 		tc.loopDepth--
 	}()
-
 	// Check init statement
 	if node.Init != nil {
 		tc.CheckStatement(node.Init)
@@ -702,10 +910,10 @@ func (tc *TypeChecker) CheckFor(node *ast.NodeFor) {
 	// Check condition is bool
 	if node.Condition != nil {
 		condType := tc.CheckExpression(*node.Condition)
+		if condType == nil || IsError(condType) {
+			return
+		}
 		if !isBool(condType) {
-			if condType == nil {
-				return
-			}
 			tc.error(fmt.Sprintf("for condition must be a bool, got %s", condType.Name()), &node.Pos)
 			return
 		}
@@ -716,12 +924,19 @@ func (tc *TypeChecker) CheckFor(node *ast.NodeFor) {
 		tc.CheckStatement(node.Post)
 	}
 
-	// Check body — don't enter a new scope here since we already entered one
-	// to include the init variable
+	// Keep body declarations scoped away from the loop initializer.
+	tc.EnterScope()
+	tc.RegisterSumTypeStatements(node.Body.Statements)
+	defer tc.ExitScope()
 	for _, stmt := range node.Body.Statements {
 		tc.CheckStatement(&stmt)
 	}
 }
+
+// EnterLoop and ExitLoop keep code generation-time checks in sync with the
+// enclosing loop when they validate statements such as match arms.
+func (tc *TypeChecker) EnterLoop() { tc.loopDepth++ }
+func (tc *TypeChecker) ExitLoop()  { tc.loopDepth-- }
 
 func (tc *TypeChecker) CheckBreak(node *ast.NodeBreak) {
 	if tc.loopDepth == 0 {

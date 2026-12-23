@@ -2,6 +2,8 @@
   "cmd": "build",
   "exit_code": 1,
   "expected_stdout": "",
-  "stdout_contains": ["expected a boolean expression"],
+  "stdout_contains": [
+    "if condition must be a bool"
+  ],
   "timeout_seconds": 10
 }

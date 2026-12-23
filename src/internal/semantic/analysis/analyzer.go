@@ -262,13 +262,16 @@ func (a *Analyzer) defineImportedModules(tc *typesys.TypeChecker, prog *ast.Node
 			continue
 		}
 		functions := make(map[string]types.Type)
+		declaringChecker := typesys.NewTypeChecker()
+		declaringChecker.RegisterSumTypes(stmt.Import.Program)
+		a.defineImportedModules(declaringChecker, stmt.Import.Program)
 		for _, moduleStmt := range stmt.Import.Program.Statements {
 			decl := moduleStmt.VarDecl
 			if decl == nil || decl.Expr.FuncDecl == nil {
 				continue
 			}
 			expr := decl.Expr
-			functionType := tc.InferType(&expr)
+			functionType := declaringChecker.InferType(&expr)
 			if _, exists := functions[decl.Name]; exists {
 				a.errorAt(stmt.Import.Program.Dir, fmt.Sprintf("duplicate function declaration: %s", decl.Name), decl.Pos)
 			}

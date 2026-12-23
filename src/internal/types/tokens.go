@@ -46,6 +46,9 @@ const (
 	TokenLibs         TokenType = "libs"
 	TokenNewline      TokenType = "newline" // Not actual token name
 	TokenAt           TokenType = "@"
+	TokenTypeDecl     TokenType = "type"
+	TokenMatch        TokenType = "match"
+	TokenPipe         TokenType = "|"
 )
 
 type Token struct {
