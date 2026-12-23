@@ -479,6 +479,7 @@ function App() {
           <Link to="/changelogs">
             Changelog
           </Link>
+          <a href="/blog/">Blog</a>
           <Link className="nav-cta" to="/#downloads">
             Get Wick <span aria-hidden="true">↗</span>
           </Link>

@@ -1,0 +1,14 @@
+{{ define "main" }}
+<article class="article">
+  <a class="back-link" href="/blog/">← All posts</a>
+  <header class="article-header">
+    <p class="section-kicker">{{ .Date.Format "January 2006" | upper }}</p>
+    <h1>{{ .Title }}</h1>
+    {{ with .Description }}<p class="article-description">{{ . }}</p>{{ end }}
+    <p class="post-meta"><time datetime="{{ .Date.Format " 2006-01-02" }}">{{ .Date.Format "January 2, 2006" }}</time>{{
+      with .ReadingTime }}<span>{{ . }} min read</span>{{ end }}</p>
+  </header>
+  <div class="prose">{{ .Content }}</div>
+  <a class="back-link article-back" href="/blog/">← Back to the blog</a>
+</article>
+{{ end }}

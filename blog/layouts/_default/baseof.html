@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="{{ site.Language.LanguageCode | default " en" }}">
+
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="{{ .Description | default site.Params.description }}">
+  <meta name="theme-color" content="#101410">
+  <title>{{ if .IsHome }}Wick Blog{{ else }}{{ .Title }} · Wick Blog{{ end }}</title>
+  <link rel="icon" href="/favicon.png">
+  {{ with resources.Get "css/chroma.css" }}{{ $style := . | minify | fingerprint }}
+  <link rel="stylesheet" href="{{ $style.RelPermalink }}" integrity="{{ $style.Data.Integrity }}">
+  {{ end }}
+  {{ with resources.Get "css/blog.css" }}{{ $style := . | minify | fingerprint }}
+  <link rel="stylesheet" href="{{ $style.RelPermalink }}" integrity="{{ $style.Data.Integrity }}">
+  {{ end }}
+</head>
+
+<body>
+  {{ with .OutputFormats.Get "RSS" }}
+  <link rel="alternate" type="application/rss+xml" title="{{ site.Title }}" href="{{ .Permalink }}">
+  {{ end }}
+  <div class="site-shell">
+    <header class="topbar">
+      <a class="brand" href="/" aria-label="Wick home"><span class="brand-mark">w</span><span>wick<span
+            class="brand-period">.</span></span></a>
+      <nav class="nav-links" aria-label="Main navigation">
+        <a href="/">Home</a>
+        <a href="/#/changelog">Changelog</a>
+        <a href="https://github.com/Grizak/Wick" rel="noreferrer" target="_blank">GitHub ↗</a>
+        <a class="nav-cta" href="/#/#downloads">Get Wick <span aria-hidden="true">↗</span></a>
+      </nav>
+    </header>
+    <main>{{ block "main" . }}{{ end }}</main>
+    <footer class="footer">
+      <a class="brand footer-brand" href="/" aria-label="Wick home"><span class="brand-mark">w</span><span>wick<span
+            class="brand-period">.</span></span></a>
+      <span>AN OPEN LANGUAGE FOR OPEN MINDS.</span>
+      <a href="https://github.com/Grizak/Wick" rel="noreferrer" target="_blank">MADE IN THE OPEN <span
+          aria-hidden="true">↗</span></a>
+    </footer>
+  </div>
+</body>
+
+</html>
