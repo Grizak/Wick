@@ -1,0 +1,9 @@
+type Result = Ok(i64) | Err(string)
+
+fn main(): i32 {
+	let result = Result.Ok(42)
+	match result {
+		Ok(value) { exit(value) }
+	}
+	return 0
+}

@@ -6,6 +6,7 @@ A compiled, statically typed programming language with a clean, Python-inspired 
 
 - Clean, minimal syntax
 - Static typing with type inference
+- Sum type syntax, variant checking, and exhaustive `match` validation
 - Constant folding at compile time
 - Scoped blocks
 - `if`/`else` control flow
@@ -85,6 +86,27 @@ const x: int = 42
 // Reassignment
 x = 100
 ```
+
+### Sum types
+
+Define variants with zero or one payload type. Construct a variant with the
+sum type name as its namespace, then inspect it with an exhaustive `match`:
+
+```wick
+type Result = Ok(i64) | Err(string)
+
+fn main(): i32 {
+    let result: Result = Result.Ok(42)
+    match result {
+        Ok(value) { exit(value) }
+        Err(message) { exit(1) }
+    }
+    return 0
+}
+```
+
+Every variant must appear exactly once in a match. Payload variants require a
+binding; payload-free variants do not.
 
 ### Arithmetic
 
@@ -183,12 +205,12 @@ make
 
 The compiler binary will be at `dist/wick`.
 
-## Roadmap
+## Current status
 
-- [ ] Libc + stdlib
-- [ ] More types (`bool`, `string`)
-- [ ] Arrays
-- [ ] Pointers
+Wick supports integer, floating-point, boolean, string, pointer, array, function,
+generic function, and sum types. Sum type constructors and exhaustive match
+statements are lowered to tagged LLVM values. The compiler currently targets
+the architectures listed above and uses its bundled LLVM toolchain.
 
 ## License
 

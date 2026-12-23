@@ -1,0 +1,14 @@
+type Result = Text(string) | Number(i64)
+
+fn preserve(value: Result): Result {
+	return value
+}
+
+fn main(): i32 {
+	let result = preserve(Result.Text("sum type payload"))
+	match result {
+		Text(message) { wick_println(message) }
+		Number(value) { wick_println("wrong variant") }
+	}
+	return 0
+}

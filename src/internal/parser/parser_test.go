@@ -42,6 +42,30 @@ exit(answer)`)
 	}
 }
 
+func TestParseSumTypeConstructionAndMatch(t *testing.T) {
+	program := parse(t, "sum.wk", `type Result = Ok(i64) | Err(string)
+fn main(): i32 {
+	let result: Result = Result.Ok(42)
+	match result {
+		Ok(value) { exit(value) }
+		Err(message) { exit(1) }
+	}
+	return 0
+}`)
+	if got := program.Statements[0].SumType; got == nil || got.Name != "Result" || len(got.Variants) != 2 || got.Variants[0].Payload == nil || *got.Variants[0].Payload != "i64" {
+		t.Fatalf("sum declaration = %#v", program.Statements[0])
+	}
+	main := program.Statements[1].VarDecl.Expr.FuncDecl
+	decl := main.Body.Statements[0].VarDecl
+	if decl.Expr.FuncCall == nil || decl.Expr.FuncCall.Module != "Result" || decl.Expr.FuncCall.Name != "Ok" {
+		t.Fatalf("constructor call = %#v", decl.Expr)
+	}
+	match := main.Body.Statements[1].Match
+	if match == nil || len(match.Arms) != 2 || match.Arms[0].Binding == nil || *match.Arms[0].Binding != "value" {
+		t.Fatalf("match statement = %#v", main.Body.Statements[1])
+	}
+}
+
 func TestParseGenericFunctionDeclarationAndCall(t *testing.T) {
 	program := parse(t, "generic.wk", `fn identity<T>(value: T): T {
 	return value

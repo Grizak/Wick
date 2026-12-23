@@ -4,6 +4,8 @@ $$
   [\text{Stmt}] &\to
   \begin{cases}
     \text{import} \ \text{string\_lit} \\
+    \text{type} \ \text{ident} = [\text{Variant}] (| [\text{Variant}])^* \\
+    \text{match} \ [\text{Expr}] \ \{ [\text{MatchArm}]^* \} \\
     \text{fn} \ \text{ident} \ ([\text{ParamList}]?) \ [:\text{Type}]? \ [\text{Block}] \\
     [\text{Expr}] \\
     [\text{Cmp}] \\
@@ -19,7 +21,9 @@ $$
   \text{Sep} &\to ; \mid \text{newline} \\
   [\text{ParamList}] &\to [\text{Param}] (,\ [\text{Param}])^* \\
   [\text{Param}] &\to \text{ident} [:\text{Type}]? [=\text{Expr}]? \\
-  [\text{Type}] &\to [*]^* (\texttt{[}\ \text{int\_lit}\ \texttt{]})? \ (\text{i32} \mid \text{i64} \mid \text{f64} \mid \text{bool} \mid \text{string} \mid \text{int} \mid \text{float}) \\
+  [\text{Variant}] &\to \text{ident} (\texttt{(}\text{Type}\texttt{)})? \\
+  [\text{MatchArm}] &\to \text{ident} (\texttt{(}\text{ident}\texttt{)})? [\text{Block}] \\
+  [\text{Type}] &\to [*]^* (\texttt{[}\ \text{int\_lit}\ \texttt{]})? \ (\text{i8} \mid \text{i16} \mid \text{i32} \mid \text{i64} \mid \text{u8} \mid \text{u16} \mid \text{u32} \mid \text{u64} \mid \text{f32} \mid \text{f64} \mid \text{bool} \mid \text{string} \mid \text{int} \mid \text{float} \mid \text{ident}) \\
   [\text{Expr}] &\to \text{fn} \ ([\text{ParamList}]?) \ [:\text{Type}]? \ [\text{Block}] \mid [\text{Cmp}] ([==|!=|<|>|<=|>=] [\text{Cmp}])? \\
   [\text{Cmp}] &\to [\text{Term}] ([+|-] [\text{Term}])^* \\
   [\text{Term}] &\to [\text{Factor}] ([*|/] [\text{Factor}])^* \\

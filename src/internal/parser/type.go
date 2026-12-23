@@ -46,7 +46,7 @@ func (p *Parser) parseType() string {
 		case "i8", "i16", "i32", "i64", "u8", "u16", "u32", "u64", "f32", "f64", "bool", "string", "int", "float":
 			typeStr.WriteString(*token.Value)
 		default:
-			if p.typeParams[*token.Value] {
+			if p.typeParams[*token.Value] || p.typeNames[*token.Value] || (len(*token.Value) > 0 && (*token.Value)[0] >= 'A' && (*token.Value)[0] <= 'Z') {
 				typeStr.WriteString(*token.Value)
 			} else {
 				p.error(fmt.Sprintf("unknown type: %s", *token.Value), token)

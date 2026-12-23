@@ -1,0 +1,6 @@
+{
+  "cmd": "build",
+  "exit_code": 0,
+  "expected_stdout": "sum type payload\n",
+  "timeout_seconds": 10
+}

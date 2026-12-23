@@ -17,11 +17,13 @@ type Parser struct {
 	sawEOF     bool
 	Diags      []types.Diagnostic
 	typeParams map[string]bool
+	typeNames  map[string]bool
 }
 
 func NewParser() *Parser {
 	return &Parser{
-		libsSeen: make(map[string]bool),
+		libsSeen:  make(map[string]bool),
+		typeNames: make(map[string]bool),
 	}
 }
 
