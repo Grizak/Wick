@@ -1,2 +1,22 @@
-<?xml version="1.0" encoding="utf-8" standalone="yes"?><rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom"><channel><title>From the workbench on Wick Blog</title><link>https://wick.isaksweb.xyz/blog/</link><description>Recent content in From the workbench on Wick Blog</description><generator>Hugo</generator><language>en-us</language><lastBuildDate>Wed, 23 Dec 2026 00:00:00 +0000</lastBuildDate><atom:link href="https://wick.isaksweb.xyz/blog/index.xml" rel="self" type="application/rss+xml"/><item><title>Welcome to the Wick blog</title><link>https://wick.isaksweb.xyz/blog/welcome/</link><pubDate>Wed, 23 Dec 2026 00:00:00 +0000</pubDate><guid>https://wick.isaksweb.xyz/blog/welcome/</guid><description>&lt;p&gt;The changelog is for release notes. This blog is for the stories and ideas behind them.&lt;/p&gt;
+<?xml version="1.0" encoding="utf-8" standalone="yes"?><rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom"><channel><title>From the workbench on Wick Blog</title><link>https://wick.isaksweb.xyz/blog/</link><description>Recent content in From the workbench on Wick Blog</description><generator>Hugo</generator><language>en-us</language><lastBuildDate>Wed, 23 Dec 2026 00:00:00 +0000</lastBuildDate><atom:link href="https://wick.isaksweb.xyz/blog/index.xml" rel="self" type="application/rss+xml"/><item><title>Sum types, and the segfault they found</title><link>https://wick.isaksweb.xyz/blog/sum-types/</link><pubDate>Wed, 23 Dec 2026 00:00:00 +0000</pubDate><guid>https://wick.isaksweb.xyz/blog/sum-types/</guid><description>&lt;p&gt;Wick 5.3.0 adds sum types. A sum type is a value that is one of
+several variants, and each variant can carry a payload:&lt;/p&gt;
+&lt;pre&gt;&lt;code&gt;type Result = Text(string) | Number(i64)
+
+fn preserve(value: Result): Result {
+ return value
+}
+
+fn main(): i32 {
+ let result = preserve(Result.Text(&amp;quot;sum type payload&amp;quot;))
+ match result {
+ Text(message) { wick_println(message) }
+ Number(value) { wick_println(&amp;quot;wrong variant&amp;quot;) }
+ }
+ return 0
+}
+&lt;/code&gt;&lt;/pre&gt;
+&lt;p&gt;Matches are exhaustive. Leave out a variant and the compiler
+reports “non-exhaustive match for Result”; it does not identify
+the missing variant. Under the hood a sum value is a tag plus a
+payload slot, lowered to an LLVM struct.&lt;/p&gt;</description></item><item><title>Welcome to the Wick blog</title><link>https://wick.isaksweb.xyz/blog/welcome/</link><pubDate>Wed, 23 Dec 2026 00:00:00 +0000</pubDate><guid>https://wick.isaksweb.xyz/blog/welcome/</guid><description>&lt;p&gt;The changelog is for release notes. This blog is for the stories and ideas behind them.&lt;/p&gt;
 &lt;p&gt;Posts here can cover language design, compiler internals, and what I&amp;rsquo;m learning as Wick grows.&lt;/p&gt;</description></item></channel></rss>

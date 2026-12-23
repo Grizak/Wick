@@ -1,0 +1,47 @@
+<!doctype html><html lang=en-us><head><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><meta name=description content="Wick 5.3.0 adds sum types and fixes a compiler crash when checking undeclared variables in function bodies."><meta name=theme-color content="#101410"><title>Sum types, and the segfault they found · Wick Blog</title><link rel=icon href=/favicon.png><link rel=stylesheet href=/blog/css/chroma.min.f1e4ed3388a53dd761b02a4adfdee6b09f776694329b54585d9f8360fe4a58c9.css integrity="sha256-8eTtM4ilPddhsCpK397msJ93ZpQym1RYXZ+DYP5KWMk="><link rel=stylesheet href=/blog/css/blog.min.0f398c796360c806eec5be8506edcd489f61752290a33122148090975772bbbf.css integrity="sha256-DzmMeWNgyAbuxb6FBu3NSJ9hdSKQozEiFICQl1dyu78="></head><body><div class=site-shell><header class=topbar><a class=brand href=/ aria-label="Wick home"><span class=brand-mark>w</span><span>wick<span class=brand-period>.</span></span></a><nav class=nav-links aria-label="Main navigation"><a href=/>Home</a>
+<a href=/#/changelogs>Changelog</a>
+<a href=https://github.com/Grizak/Wick rel=noreferrer target=_blank>GitHub ↗</a>
+<a class=nav-cta href=/#/#downloads>Get Wick <span aria-hidden=true>↗</span></a></nav></header><main><article class=article><a class=back-link href=/blog/>← All posts</a><header class=article-header><p class=section-kicker>DECEMBER 2026</p><h1>Sum types, and the segfault they found</h1><p class=article-description>Wick 5.3.0 adds sum types and fixes a compiler crash when checking undeclared variables in function bodies.</p><p class=post-meta><time datetime=2026-12-23>December 23, 2026</time><span>2 min read</span></p></header><div class=prose><p>Wick 5.3.0 adds sum types. A sum type is a value that is one of
+several variants, and each variant can carry a payload:</p><pre><code>type Result = Text(string) | Number(i64)
+
+fn preserve(value: Result): Result {
+    return value
+}
+
+fn main(): i32 {
+    let result = preserve(Result.Text(&quot;sum type payload&quot;))
+    match result {
+        Text(message) { wick_println(message) }
+        Number(value) { wick_println(&quot;wrong variant&quot;) }
+    }
+    return 0
+}
+</code></pre><p>Matches are exhaustive. Leave out a variant and the compiler
+reports “non-exhaustive match for Result”; it does not identify
+the missing variant. Under the hood a sum value is a tag plus a
+payload slot, lowered to an LLVM struct.</p><p>Before writing this post I probed the edges of the feature to
+see what actually worked. Some limits are deliberate for now:
+one payload per variant, match is a statement rather than an
+expression. One probe was not deliberate:</p><pre><code>let number: MaybeNumber = Empty
+</code></pre><p>Constructing a variant without qualifying it crashed the
+compiler with a segfault. So did this, which has nothing to do
+with sum types:</p><pre><code>let x: i64 = nosuchthing
+</code></pre><p>Any undeclared variable inside a function crashed the compiler.
+The type checker recorded the error and returned nil, codegen
+dereferenced the nil, and the recorded error was never printed.</p><p>The root cause was architectural. The semantic analyzer
+registered function signatures but never checked function
+bodies. Errors inside bodies were only caught where codegen
+happened to duplicate the checking, and codegen&rsquo;s own
+diagnostics were never gated on. The pipeline already aborted
+on analyzer errors; the analyzer just never looked inside
+functions.</p><p>The fix is to check function bodies in the analyzer, after all
+signatures are registered so forward references and recursion
+resolve. This pass skips generic function bodies and standalone
+call statements, so an undeclared variable in an unused generic
+body is not reported by the analyzer. Type inference also returns
+a sentinel error type instead of nil now, so a missed check
+produces a diagnostic instead of a crash.</p><p>Known limitations, so nobody has to discover them by crashing:</p><ul><li>One payload per variant</li><li>Match is a statement, not an expression</li><li>Nested sum types, a sum inside a sum, do not work yet</li><li>Variants must be qualified and constructed with a call,
+even without a payload: MaybeNumber.Empty(), not Empty</li></ul><p>The changelog has the short version. This is the story behind
+two of its lines.</p></div><a class="back-link article-back" href=/blog/>← Back to the blog</a></article></main><footer class=footer><a class="brand footer-brand" href=/ aria-label="Wick home"><span class=brand-mark>w</span><span>wick<span class=brand-period>.</span></span></a>
+<span>AN OPEN LANGUAGE FOR OPEN MINDS.</span>
+<a href=https://github.com/Grizak/Wick rel=noreferrer target=_blank>MADE IN THE OPEN <span aria-hidden=true>↗</span></a></footer></div></body></html>
