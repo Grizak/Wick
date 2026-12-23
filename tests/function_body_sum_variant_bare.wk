@@ -1,0 +1,5 @@
+type MaybeNumber = Value(i64) | Empty
+fn main(): i32 {
+    let number: MaybeNumber = Empty
+    return 0
+}

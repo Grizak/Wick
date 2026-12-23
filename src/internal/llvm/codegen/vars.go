@@ -13,6 +13,9 @@ func (g *Generator) generateVarDecl(decl *ast.NodeVarDecl) error {
 	}
 
 	exprType := g.typeChecker.InferType(&decl.Expr)
+	if exprType == nil {
+    return g.error("could not infer type of expression", decl.Pos)
+	}
 
 	varType := exprType
 	if decl.Type != nil {

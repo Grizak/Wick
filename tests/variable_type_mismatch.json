@@ -2,5 +2,5 @@
   "cmd": "build",
   "exit_code": 1,
   "expected_stdout": "",
-  "stdout_contains": ["type mismatch for 'value'"]
+  "stdout_contains": ["type mismatch for variable 'value': declared as"]
 }

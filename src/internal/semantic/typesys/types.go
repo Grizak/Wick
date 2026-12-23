@@ -44,11 +44,12 @@ func (env *TypeEnvironment) Child() *TypeEnvironment {
 
 // TypeChecker validates type correctness
 type TypeChecker struct {
-	env       *TypeEnvironment
-	loopDepth int // incremented when entering a loop, decremented when leaving
-	modules   map[string]map[string]types.Type
-	Diags     []types.Diagnostic
-	sumTypes  map[string]*SumType
+	env            *TypeEnvironment
+	loopDepth      int // incremented when entering a loop, decremented when leaving
+	modules        map[string]map[string]types.Type
+	Diags          []types.Diagnostic
+	sumTypes       map[string]*SumType
+	checkingBodies bool
 }
 
 type SumVariant struct {
@@ -102,6 +103,7 @@ func (tc *TypeChecker) CheckProgram(program *ast.NodeProgram) {
 		}
 		tc.CheckVarDecl(stmt.VarDecl)
 	}
+	tc.checkingBodies = true
 	for _, stmt := range program.Statements {
 		tc.CheckStatement(&stmt)
 	}
@@ -270,11 +272,10 @@ func (tc *TypeChecker) CheckExit(exit *ast.NodeExit) {
 
 func (tc *TypeChecker) CheckVarDecl(decl *ast.NodeVarDecl) {
 	exprType := tc.CheckExpression(decl.Expr)
-	if exprType == nil || exprType.Name() == "" {
+	if exprType == nil || IsError(exprType) || exprType.Name() == "" {
 		return
 	}
 	if decl.Type != nil {
-		// Parse the declared type string
 		declaredType := tc.ParseTypeString(*decl.Type)
 		if !exprType.Equals(declaredType) && !TryCoerce(exprType, declaredType) {
 			tc.error(fmt.Sprintf("type mismatch for variable '%s': declared as %s but got %s", decl.Name, declaredType.Name(), exprType.Name()), &decl.Pos)
@@ -283,11 +284,32 @@ func (tc *TypeChecker) CheckVarDecl(decl *ast.NodeVarDecl) {
 	} else {
 		tc.env.Define(decl.Name, exprType)
 	}
+
+	// Check function bodies. Define the name first so
+	// recursive calls resolve.
+	if tc.checkingBodies && decl.Expr.FuncDecl != nil && len(decl.Expr.FuncDecl.TypeParams) == 0 {
+		tc.checkFunctionBody(decl.Expr.FuncDecl, exprType)
+	}
+}
+
+func (tc *TypeChecker) checkFunctionBody(fn *ast.NodeFuncDecl, fnType types.Type) {
+	ft, ok := fnType.(*FunctionType)
+	if !ok {
+		return
+	}
+	tc.EnterScope()
+	defer tc.ExitScope()
+	for i, param := range fn.Params {
+		if i < len(ft.ParamTypes) && ft.ParamTypes[i] != nil {
+			tc.env.Define(param.Name, ft.ParamTypes[i])
+		}
+	}
+	tc.CheckBlock(&fn.Body)
 }
 
 func (tc *TypeChecker) CheckVarAssign(assign *ast.NodeVarAssign) {
 	exprType := tc.CheckExpression(assign.Expr)
-	if exprType == nil || exprType.Name() == "" {
+	if exprType == nil || IsError(exprType) || exprType.Name() == "" {
 		return
 	}
 	varType, exists := tc.env.Lookup(assign.Name)
@@ -295,7 +317,7 @@ func (tc *TypeChecker) CheckVarAssign(assign *ast.NodeVarAssign) {
 		tc.error(fmt.Sprintf("undeclared variable: %s", assign.Name), &assign.Pos)
 		return
 	}
-	if !exprType.Equals(varType) {
+	if !exprType.Equals(varType) && !TryCoerce(exprType, varType) {
 		tc.error(fmt.Sprintf("type mismatch in assignment to variable '%s': expected %s but got %s", assign.Name, varType.Name(), exprType.Name()), &assign.Pos)
 	}
 }
@@ -309,7 +331,7 @@ func (tc *TypeChecker) CheckBinaryOp(expr *ast.NodeBinExpr, left, right types.Ty
 	if expr.Op == "+" || expr.Op == "-" || expr.Op == "*" || expr.Op == "/" {
 		if !isNumeric(left) || !isNumeric(right) {
 			tc.error(fmt.Sprintf("arithmetic operator '%s' requires numeric types, got %s and %s", expr.Op, left.Name(), right.Name()), &expr.Pos)
-			return nil
+			return &ErrorType{}
 		}
 		// Type promotion: if either is float, result is float
 		if isFloat(left) || isFloat(right) {
@@ -322,7 +344,7 @@ func (tc *TypeChecker) CheckBinaryOp(expr *ast.NodeBinExpr, left, right types.Ty
 	if expr.Op == "==" || expr.Op == "!=" {
 		if !left.Equals(right) {
 			tc.error(fmt.Sprintf("comparison operator '%s' requires same types, got %s and %s", expr.Op, left.Name(), right.Name()), &expr.Pos)
-			return nil
+			return &ErrorType{}
 		}
 		return &BoolType{}
 	}
@@ -330,7 +352,7 @@ func (tc *TypeChecker) CheckBinaryOp(expr *ast.NodeBinExpr, left, right types.Ty
 	if expr.Op == "<" || expr.Op == ">" || expr.Op == "<=" || expr.Op == ">=" {
 		if !isNumeric(left) || !isNumeric(right) {
 			tc.error(fmt.Sprintf("relational operator '%s' requires numeric types, got %s and %s", expr.Op, left.Name(), right.Name()), &expr.Pos)
-			return nil
+			return &ErrorType{}
 		}
 		return &BoolType{}
 	}
@@ -339,13 +361,13 @@ func (tc *TypeChecker) CheckBinaryOp(expr *ast.NodeBinExpr, left, right types.Ty
 	if expr.Op == "&&" || expr.Op == "||" {
 		if !isBool(left) || !isBool(right) {
 			tc.error(fmt.Sprintf("logical operator '%s' requires bool types, got %s and %s", expr.Op, left.Name(), right.Name()), &expr.Pos)
-			return nil
+			return &ErrorType{}
 		}
 		return &BoolType{}
 	}
 
 	tc.error(fmt.Sprintf("unknown operator: %s", expr.Op), &expr.Pos)
-	return nil
+	return &ErrorType{}
 }
 
 func isNumeric(t types.Type) bool {
@@ -396,7 +418,7 @@ func (tc *TypeChecker) InferType(expr *ast.NodeExpression) types.Type {
 		typ, exists := tc.env.Lookup(*expr.Ident)
 		if !exists {
 			tc.error(fmt.Sprintf("undeclared variable: %s", *expr.Ident), &expr.Pos)
-			return nil
+			return &ErrorType{}
 		}
 		return typ
 	}
@@ -409,15 +431,15 @@ func (tc *TypeChecker) InferType(expr *ast.NodeExpression) types.Type {
 			if p.Default == nil {
 				if seenDefault {
 					tc.error(fmt.Sprintf("parameter '%s' without a default cannot follow a defaulted parameter", p.Name), &p.Pos)
-					return nil
+					return &ErrorType{}
 				}
 				if p.Type == nil {
 					tc.error(fmt.Sprintf("parameter '%s' requires an explicit type or a default value", p.Name), &p.Pos)
-					return nil
+					return &ErrorType{}
 				}
 				t := tc.parseFunctionTypeString(*p.Type, expr.FuncDecl.TypeParams)
 				if t == nil {
-					return nil
+					return &ErrorType{}
 				}
 				paramTypes[i] = t
 				continue
@@ -428,18 +450,18 @@ func (tc *TypeChecker) InferType(expr *ast.NodeExpression) types.Type {
 			if p.Type != nil {
 				declaredType := tc.parseFunctionTypeString(*p.Type, expr.FuncDecl.TypeParams)
 				if declaredType == nil {
-					return nil
+					return &ErrorType{}
 				}
-				if defaultType != nil && !declaredType.Equals(defaultType) && !TryCoerce(defaultType, declaredType) {
+				if defaultType != nil && !IsError(defaultType) && !declaredType.Equals(defaultType) && !TryCoerce(defaultType, declaredType) {
 					tc.error(fmt.Sprintf(
 						"parameter '%s': default value type %s does not match declared type %s",
 						p.Name, defaultType.Name(), declaredType.Name()), &p.Pos)
-					return nil
+					return &ErrorType{}
 				}
 				paramTypes[i] = declaredType
 			} else {
 				if defaultType == nil {
-					return nil
+					return &ErrorType{}
 				}
 				paramTypes[i] = defaultType // e.g. `a = 5` infers i64 from the literal
 			}
@@ -458,7 +480,7 @@ func (tc *TypeChecker) InferType(expr *ast.NodeExpression) types.Type {
 		} else {
 			retType := tc.parseFunctionTypeString(*expr.FuncDecl.ReturnType, expr.FuncDecl.TypeParams)
 			if retType == nil {
-				return nil
+				return &ErrorType{}
 			}
 			return &FunctionType{
 				TypeParams: expr.FuncDecl.TypeParams,
@@ -475,13 +497,13 @@ func (tc *TypeChecker) InferType(expr *ast.NodeExpression) types.Type {
 	if expr.BinExpr != nil {
 		leftType := tc.InferType(&expr.BinExpr.Left)
 		rightType := tc.InferType(&expr.BinExpr.Right)
-		if leftType == nil || rightType == nil {
-			return nil
+		if leftType == nil || rightType == nil || IsError(leftType) || IsError(rightType) {
+			return &ErrorType{}
 		}
 		return tc.CheckBinaryOp(expr.BinExpr, leftType, rightType)
 	}
 	tc.error("unknown expression type", &expr.Pos)
-	return nil
+	return &ErrorType{}
 }
 
 func (tc *TypeChecker) parseFunctionTypeString(typeName string, typeParams []string) types.Type {
@@ -586,6 +608,9 @@ func TryCoerce(from, to types.Type) bool {
 	if from == nil || to == nil {
 		return false
 	}
+	if IsError(from) || IsError(to) {
+		return true
+	}
 	if from.Equals(to) {
 		return true
 	}
@@ -683,21 +708,24 @@ func (tc *TypeChecker) CheckFunctionCall(call *ast.NodeFuncCall) types.Type {
 			if variant.HasPayload {
 				if len(call.Args) != 1 {
 					tc.error(fmt.Sprintf("variant %s expects one payload", call.Name), &call.Pos)
-					return nil
+					return &ErrorType{}
 				}
 				arg := tc.CheckExpression(call.Args[0])
-				if arg == nil || (!arg.Equals(variant.Payload) && !TryCoerce(arg, variant.Payload)) {
+				if arg == nil || IsError(arg) {
+					return &ErrorType{}
+				}
+				if !arg.Equals(variant.Payload) && !TryCoerce(arg, variant.Payload) {
 					tc.error("variant payload type mismatch", &call.Pos)
-					return nil
+					return &ErrorType{}
 				}
 			} else if len(call.Args) != 0 {
 				tc.error(fmt.Sprintf("variant %s expects no payload", call.Name), &call.Pos)
-				return nil
+				return &ErrorType{}
 			}
 			return sum
 		}
 		tc.error(fmt.Sprintf("unknown variant: %s.%s", call.Module, call.Name), &call.Pos)
-		return nil
+		return &ErrorType{}
 	}
 	// Look up the function type
 	var fnType types.Type
@@ -706,26 +734,26 @@ func (tc *TypeChecker) CheckFunctionCall(call *ast.NodeFuncCall) types.Type {
 		module, moduleExists := tc.modules[call.Module]
 		if !moduleExists {
 			tc.error(fmt.Sprintf("undeclared module: %s", call.Module), &call.Pos)
-			return nil
+			return &ErrorType{}
 		}
 		fnType, exists = module[call.Name]
 		if !exists {
 			tc.error(fmt.Sprintf("undeclared function: %s.%s", call.Module, call.Name), &call.Pos)
-			return nil
+			return &ErrorType{}
 		}
 	} else {
 		fnType, exists = tc.env.Lookup(call.Name)
 	}
 	if !exists {
 		tc.error(fmt.Sprintf("undeclared function: %s", call.Name), &call.Pos)
-		return nil
+		return &ErrorType{}
 	}
 
 	// Verify it's actually a function type
 	fn, ok := fnType.(*FunctionType)
 	if !ok {
 		tc.error(fmt.Sprintf("%s is not a function", call.Name), &call.Pos)
-		return nil
+		return &ErrorType{}
 	}
 
 	// Check argument count
@@ -733,24 +761,24 @@ func (tc *TypeChecker) CheckFunctionCall(call *ast.NodeFuncCall) types.Type {
 	if len(call.Args) < required || len(call.Args) > len(fn.ParamTypes) {
 		tc.error(fmt.Sprintf("function %s expects %d to %d arguments, got %d",
 			call.Name, required, len(fn.ParamTypes), len(call.Args)), &call.Pos)
-		return nil
+		return &ErrorType{}
 	}
 
 	if len(fn.TypeParams) == 0 && len(call.TypeArgs) > 0 {
 		tc.error(fmt.Sprintf("function %s is not generic", call.Name), &call.Pos)
-		return nil
+		return &ErrorType{}
 	}
 	if len(call.TypeArgs) > 0 && len(call.TypeArgs) != len(fn.TypeParams) {
 		tc.error(fmt.Sprintf("function %s expects %d type argument(s), got %d",
 			call.Name, len(fn.TypeParams), len(call.TypeArgs)), &call.Pos)
-		return nil
+		return &ErrorType{}
 	}
 
 	argTypes := make([]types.Type, len(call.Args))
 	for i, arg := range call.Args {
 		argTypes[i] = tc.CheckExpression(arg)
-		if argTypes[i] == nil {
-			return nil
+		if argTypes[i] == nil || IsError(argTypes[i]) {
+			return &ErrorType{}
 		}
 	}
 
@@ -759,7 +787,7 @@ func (tc *TypeChecker) CheckFunctionCall(call *ast.NodeFuncCall) types.Type {
 		for i, param := range fn.TypeParams {
 			argType := tc.ParseTypeString(call.TypeArgs[i])
 			if argType == nil {
-				return nil
+				return &ErrorType{}
 			}
 			typeArgs[param] = argType
 		}
@@ -767,7 +795,7 @@ func (tc *TypeChecker) CheckFunctionCall(call *ast.NodeFuncCall) types.Type {
 		inferred, err := InferTypeArguments(fn, argTypes)
 		if err != nil {
 			tc.error(err.Error(), &call.Pos)
-			return nil
+			return &ErrorType{}
 		}
 		typeArgs = inferred
 	}
@@ -779,7 +807,7 @@ func (tc *TypeChecker) CheckFunctionCall(call *ast.NodeFuncCall) types.Type {
 		if !argType.Equals(paramType) && !TryCoerce(argType, paramType) {
 			tc.error(fmt.Sprintf("function %s argument %d: expected %s, got %s",
 				call.Name, i+1, paramType.Name(), argType.Name()), &call.Pos)
-			return nil
+			return &ErrorType{}
 		}
 	}
 
